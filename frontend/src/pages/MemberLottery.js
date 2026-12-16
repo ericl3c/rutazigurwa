@@ -13,14 +13,15 @@ const STATUS_TEXT = {
 
 export default function MemberLottery() {
   const nav = useNavigate();
-  const [me, setMe] = useState(null); const [result, setResult] = useState(null);
+  const [me, setMe] = useState(null); const [results, setResults] = useState([]);
   const [confirm, setConfirm] = useState(false); const [drawing, setDrawing] = useState(false); const [wheelSpinning, setWheelSpinning] = useState(false); const [err, setErr] = useState('');
   const [wheelRotation, setWheelRotation] = useState(0); const rotationRef = useRef(0);
 
   const load = useCallback(async () => {
     try {
       const m = await api.get('/member/me'); setMe(m);
-      if (m.has_drawn) setResult((await api.get('/member/my-result')).assigned_name);
+      if (m.has_drawn) setResults((await api.get('/member/my-result')).results || []);
+      else setResults([]);
     } catch (e) { if (e.status === 401) nav('/'); else setErr(e.message); }
   }, [nav]);
   useEffect(() => { load(); }, [load]);
@@ -32,12 +33,14 @@ export default function MemberLottery() {
     const drawRequest = api.post('/lottery/draw').then((data) => ({ data })).catch((error) => ({ error }));
     try {
       await new Promise((resolve) => setTimeout(() => { setWheelSpinning(false); resolve(); }, 5000));
-      const { data, error } = await drawRequest;
+      const { error } = await drawRequest;
       if (error) {
         if (error.status === 401) nav('/');
         else { setErr(error.message); await load(); }
       } else {
-        setResult(data.assigned_name); setMe((m) => ({ ...m, has_drawn: true }));
+        const updated = await api.get('/member/me');
+        const result = await api.get('/member/my-result');
+        setMe(updated); setResults(result.results);
       }
     } finally { setDrawing(false); setWheelSpinning(false); }
   }
@@ -65,22 +68,24 @@ export default function MemberLottery() {
 
           {drawing && <div className="wheel-loading" role="status"><span className="wheel-loader" aria-hidden="true" /><span>{wheelSpinning ? 'The wheel is spinning...' : 'Finishing your draw...'}</span></div>}
 
-          {!drawing && result && (
+          {!drawing && results.length > 0 && (
             <div className="winner-card" aria-live="polite">
               <PartyPopper size={34} color="#d4a017" />
-              <p className="winner-eyebrow">YOUR TOMBORA RESULT</p>
+              <p className="winner-eyebrow">YOUR TOMBORA RESULT{results.length === 1 ? '' : 'S'}</p>
               <h2>Congratulations, {me.name}!</h2>
-              <div className="drawn-name">{result}</div>
-              <p className="muted">Your result is saved. You cannot draw again this round.</p>
+              {results.map((result) => <div className="drawn-name" key={result.draw_number}>Vote {result.draw_number}: {result.assigned_name}</div>)}
+              {me.can_draw
+                ? <><p className="muted">The administrator granted you one additional vote. It can only be used once.</p><button className="btn tombora" disabled={me.lottery_status !== 'open'} onClick={() => setConfirm(true)}>Use extra vote</button></>
+                : <p className="muted">{results.length > 1 ? 'Your extra vote has been used. You cannot draw again this round.' : 'Your result is saved. You cannot draw again unless the administrator grants you an extra vote.'}</p>}
             </div>
           )}
 
-          {!drawing && !result && (
+          {!drawing && results.length === 0 && (
             <>
               <p className={`status ${me.lottery_status}`}>{STATUS_TEXT[me.lottery_status]}</p>
               <ol className="steps"><li>Press the TOMBORA button.</li><li>Confirm that you are ready.</li><li>Your result appears on the screen.</li></ol>
               <Alert>{err}</Alert>
-              <button className="btn tombora" disabled={me.lottery_status !== 'open'} onClick={() => setConfirm(true)}>TOMBORA</button>
+              <button className="btn tombora" disabled={me.lottery_status !== 'open' || !me.can_draw} onClick={() => setConfirm(true)}>TOMBORA</button>
             </>
           )}
         </section>
@@ -89,7 +94,9 @@ export default function MemberLottery() {
       {confirm && (
         <Modal title="Are you ready to draw your family member?" onClose={() => setConfirm(false)}
           actions={<><button className="btn" onClick={() => setConfirm(false)}>Cancel</button><button className="btn primary" onClick={draw}>Yes, TOMBORA!</button></>}>
-          <p>You can only draw once. The result cannot be changed.</p>
+          <p>{me.vote_count === 1
+            ? 'The administrator granted one extra vote. This will use it, and you cannot draw a third time.'
+            : 'You can draw once. The result cannot be changed.'}</p>
         </Modal>
       )}
     </main>

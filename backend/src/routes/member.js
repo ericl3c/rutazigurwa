@@ -4,7 +4,7 @@ const pool = require('../db');
 const { AppError, wrap } = require('../errors');
 const { requireMember } = require('../middleware/auth');
 const { issueToken } = require('../services/authToken');
-const { performDraw, existingResult } = require('../services/draw');
+const { performDraw, existingResults } = require('../services/draw');
 
 const loginLimiter = rateLimit({ skip: () => process.env.NODE_ENV === 'test' && !process.env.TEST_RATE_LIMIT, windowMs: 15 * 60 * 1000, limit: 15, standardHeaders: true, legacyHeaders: false,
   handler: (req, res, next) => next(new AppError(429, 'RATE_LIMITED', 'Too many attempts. Please wait a few minutes.')) });
@@ -49,22 +49,34 @@ router.post('/member/logout', requireMember, (req, res) => res.json({ ok: true }
 
 router.get('/member/me', requireMember, wrap(async (req, res) => {
   const state = await getLotteryState();
-  const prior = await existingResult(pool, req.member.id, state.round_number);
+  const results = await existingResults(pool, req.member.id, state.round_number);
+  const permission = (await pool.query(
+    `SELECT gender, granted_at, used_at FROM extra_vote_permissions
+     WHERE member_id=$1 AND round_number=$2`,
+    [req.member.id, state.round_number]
+  )).rows[0] || null;
+  const extraVoteAvailable = results.length === 1 && permission &&
+    !permission.used_at && permission.gender === req.member.gender;
   res.json({ name: req.member.full_name, member_code: req.member.member_code,
-    lottery_status: state.status, lottery_round: state.round_number, has_drawn: !!prior });
+    lottery_status: state.status, lottery_round: state.round_number,
+    has_drawn: results.length > 0, vote_count: results.length,
+    can_draw: results.length === 0 || !!extraVoteAvailable,
+    has_extra_vote: !!permission,
+    extra_vote_available: !!extraVoteAvailable,
+    extra_vote_used: !!(permission && permission.used_at) });
 }));
 
 router.get('/member/my-result', requireMember, wrap(async (req, res) => {
   const state = await getLotteryState();
-  const prior = await existingResult(pool, req.member.id, state.round_number);
-  if (!prior) throw new AppError(404, 'NO_RESULT', 'You have not drawn yet in this round.');
-  res.json({ assigned_name: prior.assigned_name, drawn_at: prior.drawn_at });
+  const results = await existingResults(pool, req.member.id, state.round_number);
+  if (!results.length) throw new AppError(404, 'NO_RESULT', 'You have not drawn yet in this round.');
+  res.json({ assigned_name: results[0].assigned_name, drawn_at: results[0].drawn_at, results });
 }));
 
 router.get('/lottery/status', wrap(async (req, res) => res.json(await getLotteryState())));
 
 router.post('/lottery/draw', drawLimiter, requireMember, wrap(async (req, res) => {
   const r = await performDraw(req.member.id);
-  res.status(r.alreadyDrawn ? 200 : 201).json({ already_drawn: r.alreadyDrawn, assigned_name: r.assignedName, drawn_at: r.drawnAt });
+  res.status(r.alreadyDrawn ? 200 : 201).json({ already_drawn: r.alreadyDrawn, assigned_name: r.assignedName, drawn_at: r.drawnAt, draw_number: r.drawNumber });
 }));
 module.exports = router;

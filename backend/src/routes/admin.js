@@ -186,6 +186,16 @@ router.get('/admin/dashboard', wrap(async (req, res) => {
         WHERE d.round_number = (
           SELECT round_number FROM lottery_settings WHERE id = 1
         ))::int AS drawn,
+      (SELECT count(*) FROM draws d
+        JOIN family_members m ON m.id=d.participant_id
+        WHERE d.round_number = (
+          SELECT round_number FROM lottery_settings WHERE id = 1
+        ) AND m.gender='male')::int AS male_votes,
+      (SELECT count(*) FROM draws d
+        JOIN family_members m ON m.id=d.participant_id
+        WHERE d.round_number = (
+          SELECT round_number FROM lottery_settings WHERE id = 1
+        ) AND m.gender='female')::int AS female_votes,
       (SELECT count(*) FROM family_members m
         WHERE m.is_active AND NOT EXISTS (
           SELECT 1 FROM draws d
@@ -213,8 +223,123 @@ router.get('/admin/dashboard', wrap(async (req, res) => {
 
   res.json({
     ...r.rows[0],
-    completed_assignments: r.rows[0].drawn
+    completed_assignments: r.rows[0].drawn,
+    behind_gender: r.rows[0].male_votes === r.rows[0].female_votes
+      ? null
+      : r.rows[0].male_votes < r.rows[0].female_votes ? 'male' : 'female'
   });
+}));
+
+// LIST MEMBERS ELIGIBLE FOR A MANUALLY GRANTED EXTRA VOTE
+router.get('/admin/extra-vote/members', wrap(async (req, res) => {
+  const gender = req.query.gender;
+  if (!['male', 'female'].includes(gender)) {
+    throw new AppError(400, 'VALIDATION', 'Choose male or female members.');
+  }
+
+  const { limit, offset, page: pg } = page(req.query);
+  const round = (await pool.query(
+    'SELECT round_number FROM lottery_settings WHERE id=1'
+  )).rows[0];
+  const total = (await pool.query(
+    'SELECT count(*)::int c FROM family_members WHERE gender=$1',
+    [gender]
+  )).rows[0].c;
+  const rows = (await pool.query(`
+    SELECT m.id, m.member_code, m.full_name, m.gender, m.is_active,
+      COALESCE(v.vote_count, 0)::int AS vote_count,
+      p.granted_at AS extra_vote_granted_at,
+      p.used_at AS extra_vote_used_at,
+      (m.is_active AND COALESCE(v.vote_count, 0)=1 AND p.member_id IS NULL) AS eligible
+    FROM family_members m
+    LEFT JOIN LATERAL (
+      SELECT count(*)::int AS vote_count
+      FROM draws d
+      WHERE d.participant_id=m.id AND d.round_number=$2
+    ) v ON true
+    LEFT JOIN extra_vote_permissions p
+      ON p.member_id=m.id AND p.round_number=$2
+    WHERE m.gender=$1
+    ORDER BY m.id
+    LIMIT ${limit} OFFSET ${offset}
+  `, [gender, round.round_number])).rows;
+
+  res.json({ data: rows, page: pg, limit, total, round_number: round.round_number });
+}));
+
+// GRANT AN EXTRA VOTE ONLY TO THE ADMIN-SELECTED MEMBERS
+router.post('/admin/extra-vote/grants', wrap(async (req, res) => {
+  const { gender, member_ids: rawMemberIds } = req.body || {};
+  if (!['male', 'female'].includes(gender)) {
+    throw new AppError(400, 'VALIDATION', 'Choose male or female members.');
+  }
+  if (!Array.isArray(rawMemberIds) || rawMemberIds.length < 1 || rawMemberIds.length > 500 ||
+      rawMemberIds.some((id) => !Number.isSafeInteger(id) || id < 1) ||
+      new Set(rawMemberIds).size !== rawMemberIds.length) {
+    throw new AppError(400, 'VALIDATION', 'Select between 1 and 500 unique members.');
+  }
+
+  const client = await pool.connect();
+  let roundNumber;
+  try {
+    await client.query('BEGIN');
+    const state = (await client.query(
+      'SELECT round_number, status FROM lottery_settings WHERE id=1 FOR SHARE'
+    )).rows[0];
+    if (!state || !['open', 'paused'].includes(state.status)) {
+      throw new AppError(409, 'LOTTERY_NOT_ACTIVE', 'Extra votes can only be granted during an active lottery round.');
+    }
+    roundNumber = state.round_number;
+
+    const selected = (await client.query(
+      'SELECT id, gender, is_active FROM family_members WHERE id=ANY($1::int[]) ORDER BY id FOR UPDATE',
+      [rawMemberIds]
+    )).rows;
+    if (selected.length !== rawMemberIds.length) {
+      throw new AppError(404, 'MEMBER_NOT_FOUND', 'One or more selected members no longer exist.');
+    }
+    if (selected.some((member) => member.gender !== gender)) {
+      throw new AppError(400, 'GENDER_MISMATCH', 'Every selected member must belong to the selected gender group.');
+    }
+
+    const eligibility = (await client.query(`
+      SELECT m.id, m.is_active, count(d.id)::int AS vote_count,
+        p.member_id IS NOT NULL AS already_granted
+      FROM family_members m
+      LEFT JOIN draws d
+        ON d.participant_id=m.id AND d.round_number=$2
+      LEFT JOIN extra_vote_permissions p
+        ON p.member_id=m.id AND p.round_number=$2
+      WHERE m.id=ANY($1::int[])
+      GROUP BY m.id, p.member_id
+    `, [rawMemberIds, roundNumber])).rows;
+    if (eligibility.some((member) => !member.is_active || member.vote_count !== 1 || member.already_granted)) {
+      throw new AppError(409, 'MEMBER_NOT_ELIGIBLE', 'Each selected member must be active, have exactly one vote, and not already have an extra vote.');
+    }
+
+    for (const id of rawMemberIds) {
+      await client.query(
+        `INSERT INTO extra_vote_permissions
+         (member_id, round_number, gender, granted_by)
+         VALUES ($1,$2,$3,$4)`,
+        [id, roundNumber, gender, req.adminId]
+      );
+      await client.query(
+        `INSERT INTO audit_logs
+         (admin_id, action, entity_type, entity_id, details)
+         VALUES ($1,'extra_vote_granted','extra_vote_permission',$2,$3::jsonb)`,
+        [req.adminId, String(id), JSON.stringify({ gender, round_number: roundNumber })]
+      );
+    }
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally {
+    client.release();
+  }
+
+  res.status(201).json({ ok: true, granted: rawMemberIds.length, gender, round_number: roundNumber });
 }));
 
 // LIST FAMILY MEMBERS
@@ -522,7 +647,7 @@ router.get('/admin/draws', wrap(async (req, res) => {
   const rows = (
     await pool.query(
       `SELECT
-        d.id, d.round_number,
+        d.id, d.round_number, d.draw_number,
         p.member_code AS participant_code,
         p.full_name AS participant_name,
         p.gender AS participant_gender,
@@ -571,6 +696,52 @@ router.get('/admin/settings', wrap(async (req, res) => {
 
 // UPDATE LOTTERY SETTINGS
 // Actions: set_mode, approve_mismatch, start, pause, resume, close, new_round
+router.get('/admin/repeat-match/members', wrap(async (req, res) => {
+  await pool.query('INSERT INTO lottery_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING');
+  const round = (await pool.query('SELECT round_number FROM lottery_settings WHERE id=1')).rows[0].round_number;
+  const rows = await pool.query(`
+    SELECT m.id, m.full_name, m.gender,
+      (p.member_id IS NOT NULL) AS repeat_allowed
+    FROM family_members m
+    LEFT JOIN repeat_match_permissions p
+      ON p.member_id=m.id AND p.round_number=$1
+    WHERE m.is_active
+    ORDER BY m.gender, m.full_name, m.id
+  `, [round]);
+  res.json({ round_number: round, members: rows.rows });
+}));
+
+router.put('/admin/repeat-match/permissions', wrap(async (req, res) => {
+  const memberIds = req.body?.member_ids;
+  if (!Array.isArray(memberIds) || memberIds.some((id) => !Number.isInteger(id) || id < 1) || new Set(memberIds).size !== memberIds.length) {
+    throw new AppError(400, 'VALIDATION', 'Choose a valid list of members.');
+  }
+  await pool.query('INSERT INTO lottery_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING');
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const settings = (await client.query('SELECT status, round_number FROM lottery_settings WHERE id=1 FOR UPDATE')).rows[0];
+    if (!settings || settings.status !== 'not_started') throw new AppError(409, 'LOCKED', 'Repeat-match permissions can only be saved before the lottery starts.');
+    if (memberIds.length) {
+      const eligible = await client.query('SELECT id FROM family_members WHERE is_active AND id=ANY($1::int[])', [memberIds]);
+      if (eligible.rowCount !== memberIds.length) throw new AppError(400, 'MEMBER_NOT_ELIGIBLE', 'Every selected member must be active.');
+    }
+    await client.query('DELETE FROM repeat_match_permissions WHERE round_number=$1', [settings.round_number]);
+    if (memberIds.length) {
+      await client.query(`INSERT INTO repeat_match_permissions (member_id, round_number, granted_by)
+        SELECT unnest($1::int[]), $2, $3`, [memberIds, settings.round_number, req.adminId]);
+    }
+    await client.query(`INSERT INTO audit_logs (admin_id, action, entity_type, entity_id, details)
+      VALUES ($1,'repeat_match_permissions_saved','lottery_settings',$2,$3::jsonb)`,
+    [req.adminId, String(settings.round_number), JSON.stringify({ member_ids: memberIds })]);
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally { client.release(); }
+  res.json({ ok: true });
+}));
+
 router.patch('/admin/settings', wrap(async (req, res) => {
   const { action, matching_mode } = req.body || {};
 
@@ -658,10 +829,18 @@ router.patch('/admin/settings', wrap(async (req, res) => {
         c.m !== c.f &&
         !s.mismatch_approved
       ) {
-        throw bad(
-          'MISMATCH_NOT_APPROVED',
-          `There are ${c.m} active males and ${c.f} active females, so not everyone can get a unique match. Review and approve before starting.`
-        );
+        const repeatGender = c.m > c.f ? 'female' : 'male';
+        const repeatTargets = await client.query(`
+          SELECT count(*)::int AS count FROM repeat_match_permissions p
+          JOIN family_members m ON m.id=p.member_id
+          WHERE p.round_number=$1 AND m.is_active AND m.gender=$2
+        `, [s.round_number, repeatGender]);
+        if (!repeatTargets.rows[0].count) {
+          throw bad(
+            'REPEAT_TARGET_REQUIRED',
+            `There are ${c.m} active males and ${c.f} active females. Select and save at least one active ${repeatGender} member who may be drawn more than once, or approve the one-to-one limitation.`
+          );
+        }
       }
 
       await client.query(
@@ -750,7 +929,7 @@ router.get('/admin/audit-logs', wrap(async (req, res) => {
     await pool.query(`
       SELECT
         l.id, a.username AS admin, l.action,
-        l.entity_type, l.entity_id, l.created_at
+        l.entity_type, l.entity_id, l.details, l.created_at
       FROM audit_logs l
       LEFT JOIN admins a ON a.id=l.admin_id
       ORDER BY l.id DESC
@@ -785,6 +964,7 @@ router.get('/admin/export', wrap(async (req, res) => {
        ORDER BY id`
     : `SELECT
          d.round_number,
+      d.draw_number,
          p.member_code AS participant_code,
          p.full_name AS participant_name,
          p.gender AS participant_gender,

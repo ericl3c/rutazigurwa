@@ -17,7 +17,7 @@ export default function Results() {
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load]);
   const exp = async (type) => { try { downloadBlob(await api.blob('/admin/export?type=' + type), type + '.csv'); } catch (e) { setErr(e.message); } };
   function exportResultsCsv() {
-    const columns = ['round_number', 'participant_code', 'participant_name', 'participant_phone', 'participant_gender', 'assigned_code', 'assigned_name', 'assigned_phone', 'drawn_at'];
+    const columns = ['round_number', 'draw_number', 'participant_code', 'participant_name', 'participant_phone', 'participant_gender', 'assigned_code', 'assigned_name', 'assigned_phone', 'drawn_at'];
     const csv = [columns.join(','), ...visibleRows.map((row) => columns.map((key) => `"${String(row[key] ?? '').replace(/"/g, '""')}"`).join(','))].join('\r\n');
     downloadBlob(new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' }), `lottery-results${round === 'all' ? '' : `-round-${round}`}.csv`);
   }
@@ -31,6 +31,7 @@ export default function Results() {
         filename: 'lottery-results.pdf',
         columns: [
           { header: 'ROUND', dataKey: 'round_number' },
+          { header: 'VOTE', dataKey: 'draw_number' },
           { header: 'PARTICIPANT ID', dataKey: 'participant_code' },
           { header: 'PARTICIPANT', dataKey: 'participant_name' },
           { header: 'PARTICIPANT PHONE', dataKey: 'participant_phone' },
@@ -61,9 +62,9 @@ export default function Results() {
       <Alert>{err}</Alert>
       {!rows ? <Spinner /> : (
       <div className="table-wrap"><table>
-          <thead><tr><th>Round</th><th>Participant ID</th><th>Participant</th><th>Participant phone</th><th>Gender</th><th>Assigned ID</th><th>Assigned member</th><th>Assigned phone</th><th>Drawn at</th></tr></thead>
-          <tbody>{pageRows.map((r) => <tr key={r.id}><td>{r.round_number}</td><td><code>{r.participant_code}</code></td><td>{r.participant_name}</td><td>{r.participant_phone || '-'}</td><td>{r.participant_gender}</td><td><code>{r.assigned_code}</code></td><td>{r.assigned_name}</td><td>{r.assigned_phone || '-'}</td><td>{fmtDate(r.drawn_at)}</td></tr>)}
-            {pageRows.length === 0 && <tr><td colSpan="9" className="muted">No draws found for this round.</td></tr>}</tbody></table></div>)}
+          <thead><tr><th>Round</th><th>Vote</th><th>Participant ID</th><th>Participant</th><th>Participant phone</th><th>Gender</th><th>Assigned ID</th><th>Assigned member</th><th>Assigned phone</th><th>Drawn at</th></tr></thead>
+          <tbody>{pageRows.map((r) => <tr key={r.id}><td>{r.round_number}</td><td>{r.draw_number}</td><td><code>{r.participant_code}</code></td><td>{r.participant_name}</td><td>{r.participant_phone || '-'}</td><td>{r.participant_gender}</td><td><code>{r.assigned_code}</code></td><td>{r.assigned_name}</td><td>{r.assigned_phone || '-'}</td><td>{fmtDate(r.drawn_at)}</td></tr>)}
+            {pageRows.length === 0 && <tr><td colSpan="10" className="muted">No draws found for this round.</td></tr>}</tbody></table></div>)}
       <div className="row between pager"><span className="muted">{total} results</span>
         <div><button className="btn" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button> <span>Page {page}</span> <button className="btn" disabled={page * limit >= total} onClick={() => setPage(page + 1)}>Next</button></div></div>
     </>

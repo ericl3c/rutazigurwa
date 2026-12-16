@@ -58,14 +58,30 @@ CREATE TABLE draws (
   participant_id     INTEGER NOT NULL REFERENCES family_members(id),
   assigned_member_id INTEGER NOT NULL REFERENCES family_members(id),
   round_number       INTEGER NOT NULL DEFAULT 1 CHECK (round_number >= 1),
+  draw_number        SMALLINT NOT NULL DEFAULT 1 CHECK (draw_number IN (1, 2)),
   matching_mode      VARCHAR(15) NOT NULL CHECK (matching_mode IN ('one_to_one','open')),
   drawn_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
   CHECK (participant_id <> assigned_member_id)
 );
 CREATE UNIQUE INDEX uq_draws_participant_round
-  ON draws (round_number, participant_id);
-CREATE UNIQUE INDEX uq_draws_assigned_one_to_one_round
-  ON draws (round_number, assigned_member_id) WHERE matching_mode = 'one_to_one';
+  ON draws (round_number, participant_id, draw_number);
+CREATE TABLE extra_vote_permissions (
+  member_id    INTEGER NOT NULL REFERENCES family_members(id) ON DELETE CASCADE,
+  round_number INTEGER NOT NULL CHECK (round_number >= 1),
+  gender       VARCHAR(10) NOT NULL CHECK (gender IN ('male', 'female')),
+  granted_by   INTEGER REFERENCES admins(id) ON DELETE SET NULL,
+  granted_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  used_at      TIMESTAMPTZ,
+  PRIMARY KEY (member_id, round_number)
+);
+
+CREATE TABLE repeat_match_permissions (
+  member_id    INTEGER NOT NULL REFERENCES family_members(id) ON DELETE CASCADE,
+  round_number INTEGER NOT NULL CHECK (round_number >= 1),
+  granted_by   INTEGER REFERENCES admins(id) ON DELETE SET NULL,
+  granted_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (member_id, round_number)
+);
 
 CREATE FUNCTION enforce_draw_rules() RETURNS trigger AS $$
 DECLARE p family_members; a family_members;
@@ -78,6 +94,39 @@ BEGIN
   IF NOT p.is_active OR NOT a.is_active THEN
     RAISE EXCEPTION 'Both members must be active';
   END IF;
+  IF NEW.draw_number = 2 THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM draws
+      WHERE participant_id = NEW.participant_id
+        AND round_number = NEW.round_number
+        AND draw_number = 1
+    ) THEN
+      RAISE EXCEPTION 'An extra draw requires a first draw';
+    END IF;
+    UPDATE extra_vote_permissions
+    SET used_at = now()
+    WHERE member_id = NEW.participant_id
+      AND round_number = NEW.round_number
+      AND gender = p.gender
+      AND used_at IS NULL;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'An unused extra vote permission is required';
+    END IF;
+  END IF;
+  IF NEW.matching_mode = 'one_to_one' THEN
+    PERFORM pg_advisory_xact_lock(741236, NEW.round_number);
+    IF NOT EXISTS (
+      SELECT 1 FROM repeat_match_permissions
+      WHERE member_id = NEW.assigned_member_id
+        AND round_number = NEW.round_number
+    ) AND EXISTS (
+      SELECT 1 FROM draws
+      WHERE assigned_member_id = NEW.assigned_member_id
+        AND round_number = NEW.round_number
+    ) THEN
+      RAISE EXCEPTION 'This member has already been drawn' USING ERRCODE = '23505';
+    END IF;
+  END IF;
   RETURN NEW;
 END; $$ LANGUAGE plpgsql;
 CREATE TRIGGER trg_draw_rules BEFORE INSERT ON draws
@@ -89,6 +138,7 @@ CREATE TABLE audit_logs (
   action      VARCHAR(60) NOT NULL,
   entity_type VARCHAR(40),
   entity_id   VARCHAR(40),
+  details     JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_audit_created ON audit_logs (created_at DESC);
@@ -118,6 +168,8 @@ INSERT INTO schema_migrations (name) VALUES
   ('001_init.sql'),
   ('002_member_code_prefix.sql'),
   ('003_lottery_rounds.sql'),
-  ('003_unique_member_phone.sql');
+  ('003_unique_member_phone.sql'),
+  ('004_extra_vote_permissions.sql'),
+  ('005_repeat_match_permissions.sql');
 
 COMMIT;

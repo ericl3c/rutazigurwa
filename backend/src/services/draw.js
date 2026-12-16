@@ -2,11 +2,18 @@ const crypto = require('crypto');
 const pool = require('../db');
 const { AppError } = require('../errors');
 
-async function existingResult(client, participantId, roundNumber) {
+async function existingResults(client, participantId, roundNumber) {
   const r = await client.query(
-    'SELECT d.drawn_at, a.full_name AS assigned_name FROM draws d JOIN family_members a ON a.id=d.assigned_member_id WHERE d.participant_id=$1 AND d.round_number=$2',
+    `SELECT d.draw_number, d.drawn_at, a.full_name AS assigned_name
+     FROM draws d
+     JOIN family_members a ON a.id=d.assigned_member_id
+     WHERE d.participant_id=$1 AND d.round_number=$2
+     ORDER BY d.draw_number`,
     [participantId, roundNumber]);
-  return r.rows[0] || null;
+  return r.rows;
+}
+async function existingResult(client, participantId, roundNumber) {
+  return (await existingResults(client, participantId, roundNumber))[0] || null;
 }
 async function attempt(participantId, db) {
   const client = await db.connect();
@@ -16,8 +23,34 @@ async function attempt(participantId, db) {
     // FOR NO KEY UPDATE does not clash with the foreign-key checks of other draws (avoids deadlocks). Serialises repeated/simultaneous requests from the same person
     const p = (await client.query('SELECT id, gender, is_active FROM family_members WHERE id=$1 FOR NO KEY UPDATE', [participantId])).rows[0];
     if (!p || !p.is_active) throw new AppError(403, 'NOT_ELIGIBLE', 'You are not eligible to participate.');
-    const prior = await existingResult(client, p.id, s.round_number);
-    if (prior) { await client.query('COMMIT'); return { alreadyDrawn: true, assignedName: prior.assigned_name, drawnAt: prior.drawn_at }; }
+    const priorResults = await existingResults(client, p.id, s.round_number);
+    if (priorResults.length >= 2) {
+      const prior = priorResults[priorResults.length - 1];
+      await client.query('COMMIT');
+      return { alreadyDrawn: true, assignedName: prior.assigned_name, drawnAt: prior.drawn_at, drawNumber: prior.draw_number };
+    }
+
+    let drawNumber = 1;
+    if (priorResults.length === 1) {
+      const permission = (await client.query(
+        `SELECT gender, used_at FROM extra_vote_permissions
+         WHERE member_id=$1 AND round_number=$2 FOR UPDATE`,
+        [p.id, s.round_number]
+      )).rows[0];
+      if (!permission) {
+        const prior = priorResults[0];
+        await client.query('COMMIT');
+        return { alreadyDrawn: true, assignedName: prior.assigned_name, drawnAt: prior.drawn_at, drawNumber: prior.draw_number };
+      }
+      if (permission.gender !== p.gender) {
+        throw new AppError(403, 'EXTRA_VOTE_GENDER_MISMATCH', 'Your extra vote permission is no longer valid for your gender group.');
+      }
+      if (permission.used_at) {
+        throw new AppError(409, 'EXTRA_VOTE_USED', 'Your extra vote has already been used.');
+      }
+      drawNumber = 2;
+    }
+
     if (s.status === 'not_started') throw new AppError(409, 'NOT_STARTED', 'The lottery has not started yet.');
     if (s.status === 'paused') throw new AppError(409, 'PAUSED', 'The lottery is paused. Please try again later.');
     if (s.status === 'closed') throw new AppError(409, 'CLOSED', 'The lottery is closed. Participation has ended.');
@@ -26,16 +59,25 @@ async function attempt(participantId, db) {
     const cands = (await client.query(
       `SELECT m.id, m.full_name FROM family_members m
         WHERE m.is_active AND m.gender <> $1 AND m.id <> $2
-          AND ($3::boolean = false OR NOT EXISTS (SELECT 1 FROM draws d WHERE d.assigned_member_id = m.id AND d.round_number = $4))
+          AND ($3::boolean = false
+            OR EXISTS (SELECT 1 FROM repeat_match_permissions rp WHERE rp.member_id=m.id AND rp.round_number=$4)
+            OR NOT EXISTS (SELECT 1 FROM draws d WHERE d.assigned_member_id = m.id AND d.round_number = $4))
         ORDER BY m.id`, [p.gender, p.id, oneToOne, s.round_number])).rows;
     if (cands.length === 0) throw new AppError(409, 'NO_CANDIDATES', 'No eligible people are left to draw.');
 
     const pick = cands[crypto.randomInt(cands.length)];   // cryptographically secure
     const ins = await client.query(
-      'INSERT INTO draws (participant_id, assigned_member_id, matching_mode, round_number) VALUES ($1,$2,$3,$4) RETURNING drawn_at',
-      [p.id, pick.id, s.matching_mode, s.round_number]);
+      'INSERT INTO draws (participant_id, assigned_member_id, matching_mode, round_number, draw_number) VALUES ($1,$2,$3,$4,$5) RETURNING drawn_at',
+      [p.id, pick.id, s.matching_mode, s.round_number, drawNumber]);
+    if (drawNumber === 2) {
+      await client.query(
+        `INSERT INTO audit_logs (action, entity_type, entity_id, details)
+         VALUES ('extra_vote_used','extra_vote_permission',$1,$2::jsonb)`,
+        [String(p.id), JSON.stringify({ gender: p.gender, round_number: s.round_number })]
+      );
+    }
     await client.query('COMMIT');
-    return { alreadyDrawn: false, assignedName: pick.full_name, drawnAt: ins.rows[0].drawn_at };
+    return { alreadyDrawn: false, assignedName: pick.full_name, drawnAt: ins.rows[0].drawn_at, drawNumber };
   } catch (e) {
     try { await client.query('ROLLBACK'); } catch (_) {}
     throw e;
@@ -49,4 +91,4 @@ async function performDraw(participantId, db = pool) {
     catch (e) { if ((e.code === '23505' || e.code === '40P01') && i < 5) continue; throw e; }
   }
 }
-module.exports = { performDraw, existingResult };
+module.exports = { performDraw, existingResult, existingResults };

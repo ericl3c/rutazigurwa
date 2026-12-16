@@ -125,9 +125,10 @@ describe('drawing', () => {
 
 describe('administrator', () => {
   test('admin routes need authentication', async () => {
-    for (const p of ['/api/admin/dashboard', '/api/admin/members', '/api/admin/draws', '/api/admin/settings', '/api/admin/export'])
+    for (const p of ['/api/admin/dashboard', '/api/admin/members', '/api/admin/draws', '/api/admin/settings', '/api/admin/export', '/api/admin/extra-vote/members'])
       expect((await request(app).get(p)).status).toBe(401);
     expect((await request(app).post('/api/admin/members').set(H).send({ full_name: 'X', gender: 'male' })).status).toBe(401);
+    expect((await request(app).post('/api/admin/extra-vote/grants').set(H).send({ gender: 'male', member_ids: [1] })).status).toBe(401);
     expect((await request(app).delete('/api/admin/members/1').set(H)).status).toBe(401);
   });
   test('wrong password rejected', async () => {
@@ -161,12 +162,68 @@ describe('administrator', () => {
     await a.patch('/api/admin/settings').set(H).send({ action: 'pause' });
     expect((await a.patch('/api/admin/settings').set(H).send({ action: 'resume' })).body.status).toBe('open');
     const m = await memberAgent('FAM-001'); await m.a.post('/api/lottery/draw').set(H);
-    const dash = await a.get('/api/admin/dashboard'); expect(dash.body).toMatchObject({ drawn: 1, not_drawn: 5, active_male: 3, active_female: 3 });
+    const dash = await a.get('/api/admin/dashboard'); expect(dash.body).toMatchObject({ drawn: 1, not_drawn: 5, active_male: 3, active_female: 3, male_votes: 1, female_votes: 0, behind_gender: 'female' });
     expect((await a.get('/api/admin/draws')).body.total).toBe(1);
     const csv = await a.get('/api/admin/export?type=results'); expect(csv.headers['content-type']).toMatch(/csv/); expect(csv.text).toContain('participant_code');
     await a.patch('/api/admin/settings').set(H).send({ action: 'close' });
     expect((await a.patch('/api/admin/settings').set(H).send({ action: 'resume' })).status).toBe(409);
     const log = await a.get('/api/admin/audit-logs'); expect(log.body.data.map((x) => x.action)).toContain('lottery_close');
+  });
+  test('administrator grants one additional vote only to selected same-gender members', async () => {
+    await setStatus('open');
+    await performDraw(1);
+    await performDraw(2);
+    const admin = await adminAgent();
+
+    const mismatch = await admin.post('/api/admin/extra-vote/grants').set(H).send({ gender: 'male', member_ids: [2] });
+    expect(mismatch.status).toBe(400);
+    const notVoted = await admin.post('/api/admin/extra-vote/grants').set(H).send({ gender: 'male', member_ids: [3] });
+    expect(notVoted.status).toBe(409);
+
+    const member = (await memberAgent('FAM-001')).a;
+    expect((await member.get('/api/member/me')).body.can_draw).toBe(false);
+    const grant = await admin.post('/api/admin/extra-vote/grants').set(H).send({ gender: 'male', member_ids: [1] });
+    expect(grant.status).toBe(201);
+    expect(grant.body).toMatchObject({ granted: 1, gender: 'male', round_number: 1 });
+    expect((await member.get('/api/member/me')).body).toMatchObject({ vote_count: 1, can_draw: true, extra_vote_available: true });
+
+    const first = await member.post('/api/lottery/draw').set(H);
+    expect(first.status).toBe(201);
+    expect(first.body.draw_number).toBe(2);
+    const result = await member.get('/api/member/my-result');
+    expect(result.body.results).toHaveLength(2);
+    expect(result.body.results.map((r) => r.draw_number)).toEqual([1, 2]);
+
+    const repeated = await member.post('/api/lottery/draw').set(H);
+    expect(repeated.status).toBe(200);
+    expect(repeated.body).toMatchObject({ already_drawn: true, draw_number: 2, assigned_name: first.body.assigned_name });
+    expect((await pool.query('SELECT count(*)::int c FROM draws WHERE participant_id=1 AND round_number=1')).rows[0].c).toBe(2);
+    expect((await member.get('/api/member/me')).body).toMatchObject({ vote_count: 2, can_draw: false, extra_vote_available: false, extra_vote_used: true });
+
+    const otherGenderMember = (await memberAgent('FAM-002')).a;
+    const unchanged = await otherGenderMember.post('/api/lottery/draw').set(H);
+    expect(unchanged.status).toBe(200);
+    expect((await pool.query('SELECT count(*)::int c FROM draws WHERE participant_id=2 AND round_number=1')).rows[0].c).toBe(1);
+
+    const auditRows = (await pool.query(
+      `SELECT action, details FROM audit_logs
+       WHERE action IN ('extra_vote_granted', 'extra_vote_used')
+       ORDER BY id`
+    )).rows;
+    expect(auditRows).toEqual([
+      { action: 'extra_vote_granted', details: { gender: 'male', round_number: 1 } },
+      { action: 'extra_vote_used', details: { gender: 'male', round_number: 1 } }
+    ]);
+  });
+  test('a member cannot receive a second extra-vote permission in the same round', async () => {
+    await setStatus('open');
+    await performDraw(1);
+    const admin = await adminAgent();
+    const body = { gender: 'male', member_ids: [1] };
+    expect((await admin.post('/api/admin/extra-vote/grants').set(H).send(body)).status).toBe(201);
+    expect((await admin.post('/api/admin/extra-vote/grants').set(H).send(body)).status).toBe(409);
+    expect((await pool.query('SELECT count(*)::int c FROM extra_vote_permissions WHERE member_id=1 AND round_number=1')).rows[0].c).toBe(1);
+    expect((await pool.query("SELECT count(*)::int c FROM audit_logs WHERE action='extra_vote_granted'")).rows[0].c).toBe(1);
   });
   test('deactivated member loses access immediately', async () => {
     const a = await adminAgent(); const m = await memberAgent('FAM-001');

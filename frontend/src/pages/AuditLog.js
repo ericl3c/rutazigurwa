@@ -9,5 +9,5 @@ export default function AuditLog() {
   if (!rows) return <Spinner />;
   return (<><h1>Audit log</h1><p className="muted">Latest 100 administrator actions.</p>
     <div className="table-wrap"><table><thead><tr><th>When</th><th>Admin</th><th>Action</th><th>Item</th></tr></thead>
-      <tbody>{rows.map((r) => <tr key={r.id}><td>{fmtDate(r.created_at)}</td><td>{r.admin || '-'}</td><td>{r.action}</td><td>{r.entity_type}{r.entity_id ? ' #' + r.entity_id : ''}</td></tr>)}</tbody></table></div></>);
+      <tbody>{rows.map((r) => <tr key={r.id}><td>{fmtDate(r.created_at)}</td><td>{r.admin || '-'}</td><td>{r.action}</td><td>{r.entity_type}{r.entity_id ? ' #' + r.entity_id : ''}{r.details && Object.keys(r.details).length ? ` — ${JSON.stringify(r.details)}` : ''}</td></tr>)}</tbody></table></div></>);
 }

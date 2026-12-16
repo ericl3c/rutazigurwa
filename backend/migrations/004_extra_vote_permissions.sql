@@ -51,6 +51,20 @@ BEGIN
     END IF;
   END IF;
   RETURN NEW;
-END; $$ LANGUAGE plpgsql;
+END; $$ LANGUAGE plpgsql;npm warn Unknown env config "cache-dir". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+> family-lottery-frontend@1.0.0 build
+> node ./node_modules/react-scripts/bin/react-scripts.js build
+(node:73) [DEP0176] DeprecationWarning: fs.F_OK is deprecated, use fs.constants.F_OK instead
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Creating an optimized production build...
+Treating warnings as errors because process.env.CI = true.
+Most CI servers set it automatically.
+Failed to compile.
+[eslint] 
+src/pages/LotteryControl.js
+  Line 75:62:   Unexpected mix of '||' and '&&'. Use parentheses to clarify the intended order of operations  no-mixed-operators
+  Line 75:147:  Unexpected mix of '||' and '&&'. Use parentheses to clarify the intended order of operations  no-mixed-operators
+Error: [BUILD_UTILS_SPAWN_1] Command "npm run build" exited with 1
+
 
 COMMIT;

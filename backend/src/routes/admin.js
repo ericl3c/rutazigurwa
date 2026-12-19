@@ -777,8 +777,8 @@ router.patch('/admin/settings', wrap(async (req, res) => {
         );
       }
 
-      if (!['one_to_one', 'open'].includes(matching_mode)) {
-        throw new AppError(400, 'VALIDATION', 'Unknown matching mode.');
+      if (matching_mode !== 'one_to_one') {
+        throw new AppError(400, 'VALIDATION', 'Only the Admin-selected repeat-match mode is supported.');
       }
 
       await client.query(
@@ -830,15 +830,16 @@ router.patch('/admin/settings', wrap(async (req, res) => {
         !s.mismatch_approved
       ) {
         const repeatGender = c.m > c.f ? 'female' : 'male';
+        const requiredRepeatTargets = Math.abs(c.m - c.f);
         const repeatTargets = await client.query(`
           SELECT count(*)::int AS count FROM repeat_match_permissions p
           JOIN family_members m ON m.id=p.member_id
           WHERE p.round_number=$1 AND m.is_active AND m.gender=$2
         `, [s.round_number, repeatGender]);
-        if (!repeatTargets.rows[0].count) {
+        if (repeatTargets.rows[0].count < requiredRepeatTargets) {
           throw bad(
             'REPEAT_TARGET_REQUIRED',
-            `There are ${c.m} active males and ${c.f} active females. Select and save at least one active ${repeatGender} member who may be drawn more than once, or approve the one-to-one limitation.`
+            `There are ${c.m} active males and ${c.f} active females. Select at least ${requiredRepeatTargets} active ${repeatGender} members so each selected person can be drawn at most twice and everyone in the larger group can draw.`
           );
         }
       }

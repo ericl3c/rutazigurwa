@@ -71,4 +71,6 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+UPDATE lottery_settings SET matching_mode='one_to_one' WHERE matching_mode <> 'one_to_one';
+
 COMMIT;

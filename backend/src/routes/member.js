@@ -50,21 +50,11 @@ router.post('/member/logout', requireMember, (req, res) => res.json({ ok: true }
 router.get('/member/me', requireMember, wrap(async (req, res) => {
   const state = await getLotteryState();
   const results = await existingResults(pool, req.member.id, state.round_number);
-  const permission = (await pool.query(
-    `SELECT gender, granted_at, used_at FROM extra_vote_permissions
-     WHERE member_id=$1 AND round_number=$2`,
-    [req.member.id, state.round_number]
-  )).rows[0] || null;
-  const extraVoteAvailable = req.member.gender === 'female' &&
-    results.length === 1 && permission && !permission.used_at &&
-    permission.gender === req.member.gender;
   res.json({ name: req.member.full_name, member_code: req.member.member_code,
     lottery_status: state.status, lottery_round: state.round_number,
     has_drawn: results.length > 0, vote_count: results.length,
-    can_draw: results.length === 0 || !!extraVoteAvailable,
-    has_extra_vote: !!permission,
-    extra_vote_available: !!extraVoteAvailable,
-    extra_vote_used: !!(permission && permission.used_at) });
+    can_draw: results.length === 0,
+    has_extra_vote: false, extra_vote_available: false, extra_vote_used: false });
 }));
 
 router.get('/member/my-result', requireMember, wrap(async (req, res) => {

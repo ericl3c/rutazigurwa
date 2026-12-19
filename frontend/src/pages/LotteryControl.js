@@ -53,7 +53,7 @@ export default function LotteryControl() {
           <label>Matching mode</label>
           <select value={selectedMode} onChange={(e) => setSelectedMode(e.target.value)} disabled={busy}>
             <option value="one_to_one">One-to-one with selected repeat-match members</option>
-            <option value="open">Allow repeat matches (everyone can draw an opposite-gender member)</option>
+            
           </select>
           {selectedMode !== s.matching_mode && <button className="btn" disabled={busy} onClick={() => run({ action: 'set_mode', matching_mode: selectedMode })}>Save matching mode</button>}
           {!s.counts_match && selectedMode === 'open' && (
@@ -63,8 +63,8 @@ export default function LotteryControl() {
           {selectedMode === 'one_to_one' && (
             <section className="repeat-match-panel">
               <h2>Allow selected members to be drawn more than once</h2>
-              <p className="muted">Choose active members who may receive repeat matches. Everyone can still draw only one person, and every draw remains between opposite genders.</p>
-              {!s.counts_match && <p>With {s.active_male} males and {s.active_female} females, select at least one active {repeatGenderNeeded} member so the larger group can all draw.</p>}
+              <p className="muted">Choose the women Admin approves to be drawn by up to two different men. Every other woman can be drawn only once.</p>
+              {!s.counts_match && <p>With {s.active_male} males and {s.active_female} females, select at least {Math.abs(s.active_male - s.active_female)} active {repeatGenderNeeded} members so everyone in the larger group can draw.</p>}
               <div className="repeat-match-list">
                 {repeatMembers.filter((m) => s.counts_match || m.gender === repeatGenderNeeded).map((m) => (
                   <label key={m.id} className="repeat-match-member">
@@ -81,8 +81,8 @@ export default function LotteryControl() {
           {selectedMode === 'one_to_one' && selectedMode === s.matching_mode && !s.counts_match && (
             <div className="alert warn">
               {hasRepeatTarget
-                ? <>A repeat-match member has been saved for the smaller gender group. Members may draw that person more than once, while all draws remain between opposite genders.</>
-                : <>There are {s.active_male} active males and {s.active_female} active females. Select and save at least one active {repeatGenderNeeded} member below to let the larger group draw, or approve the one-to-one limitation; without either choice some members may see "no eligible people left".</>}
+                ? <>The required repeat-match members have been saved. Each selected member can be drawn at most twice.</>
+                : <>There are {s.active_male} active males and {s.active_female} active females. Select and save at least {Math.abs(s.active_male - s.active_female)} active {repeatGenderNeeded} members below. Each selected person can be drawn at most twice.</>}
               {s.mismatch_approved && !hasRepeatTarget ? <p><strong>You approved this policy.</strong></p> : !hasRepeatTarget && <p><button className="btn" disabled={busy} onClick={() => run({ action: 'approve_mismatch' })}>I have reviewed the numbers and approve</button></p>}
             </div>)}
           {selectedMode === 'one_to_one' && selectedMode !== s.matching_mode && !s.counts_match && (

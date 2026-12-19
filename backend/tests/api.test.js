@@ -95,6 +95,34 @@ describe('drawing', () => {
     const r = await pool.query('SELECT count(*)::int n, count(DISTINCT assigned_member_id)::int u FROM draws');
     expect(r.rows[0]).toEqual({ n: 6, u: 6 });
   });
+  test('20 men can each draw once when Admin selects at least 7 of 13 women for a second match', async () => {
+    await reset(20, 13);
+    await pool.query(`
+      INSERT INTO repeat_match_permissions (member_id, round_number)
+      SELECT id, 1 FROM family_members
+      WHERE gender='female' AND id BETWEEN 21 AND 27
+    `);
+    await setStatus('open');
+    for (let id = 1; id <= 20; id++) await performDraw(id);
+    const totals = await pool.query(`
+      SELECT count(*)::int AS draws,
+             count(DISTINCT participant_id)::int AS men_drawn,
+             count(DISTINCT assigned_member_id)::int AS women_selected,
+             max(target_count)::int AS max_per_woman
+      FROM (
+        SELECT d.participant_id, d.assigned_member_id,
+               count(*) OVER (PARTITION BY d.assigned_member_id) AS target_count
+        FROM draws d
+        JOIN family_members p ON p.id=d.participant_id
+        WHERE d.round_number=1 AND p.gender='male'
+      ) x
+    `);
+    expect(totals.rows[0]).toEqual({ draws: 20, men_drawn: 20, women_selected: 13, max_per_woman: 2 });
+    expect((await pool.query(`
+      SELECT count(*)::int AS invalid
+      FROM (SELECT participant_id FROM draws WHERE round_number=1 GROUP BY participant_id HAVING count(*) > 1) x
+    `)).rows[0].invalid).toBe(0);
+  });
   test('Admin-selected target can be drawn twice but not a third time', async () => {
     await reset(4, 2);
     await pool.query('INSERT INTO repeat_match_permissions (member_id, round_number) VALUES (2, 1)');
@@ -196,22 +224,21 @@ describe('administrator', () => {
     expect((await a.patch('/api/admin/settings').set(H).send({ action: 'resume' })).status).toBe(409);
     const log = await a.get('/api/admin/audit-logs'); expect(log.body.data.map((x) => x.action)).toContain('lottery_close');
   });
-  test('administrator grants one additional vote only to selected same-gender members', async () => {
+  test('administrator can grant an additional vote to a selected female but never to a male', async () => {
     await setStatus('open');
     await performDraw(1);
     await performDraw(2);
     const admin = await adminAgent();
 
-    const mismatch = await admin.post('/api/admin/extra-vote/grants').set(H).send({ gender: 'male', member_ids: [2] });
-    expect(mismatch.status).toBe(400);
-    const notVoted = await admin.post('/api/admin/extra-vote/grants').set(H).send({ gender: 'male', member_ids: [3] });
-    expect(notVoted.status).toBe(409);
+    const maleGrant = await admin.post('/api/admin/extra-vote/grants').set(H).send({ gender: 'male', member_ids: [1] });
+    expect(maleGrant.status).toBe(403);
+    expect(maleGrant.body.error.code).toBe('MALE_EXTRA_VOTE_DISABLED');
 
-    const member = (await memberAgent('FAM-001')).a;
+    const member = (await memberAgent('FAM-002')).a;
     expect((await member.get('/api/member/me')).body.can_draw).toBe(false);
-    const grant = await admin.post('/api/admin/extra-vote/grants').set(H).send({ gender: 'male', member_ids: [1] });
+    const grant = await admin.post('/api/admin/extra-vote/grants').set(H).send({ gender: 'female', member_ids: [2] });
     expect(grant.status).toBe(201);
-    expect(grant.body).toMatchObject({ granted: 1, gender: 'male', round_number: 1 });
+    expect(grant.body).toMatchObject({ granted: 1, gender: 'female', round_number: 1 });
     expect((await member.get('/api/member/me')).body).toMatchObject({ vote_count: 1, can_draw: true, extra_vote_available: true });
 
     const first = await member.post('/api/lottery/draw').set(H);
@@ -224,13 +251,13 @@ describe('administrator', () => {
     const repeated = await member.post('/api/lottery/draw').set(H);
     expect(repeated.status).toBe(200);
     expect(repeated.body).toMatchObject({ already_drawn: true, draw_number: 2, assigned_name: first.body.assigned_name });
-    expect((await pool.query('SELECT count(*)::int c FROM draws WHERE participant_id=1 AND round_number=1')).rows[0].c).toBe(2);
+    expect((await pool.query('SELECT count(*)::int c FROM draws WHERE participant_id=2 AND round_number=1')).rows[0].c).toBe(2);
     expect((await member.get('/api/member/me')).body).toMatchObject({ vote_count: 2, can_draw: false, extra_vote_available: false, extra_vote_used: true });
 
-    const otherGenderMember = (await memberAgent('FAM-002')).a;
-    const unchanged = await otherGenderMember.post('/api/lottery/draw').set(H);
+    const maleMember = (await memberAgent('FAM-001')).a;
+    const unchanged = await maleMember.post('/api/lottery/draw').set(H);
     expect(unchanged.status).toBe(200);
-    expect((await pool.query('SELECT count(*)::int c FROM draws WHERE participant_id=2 AND round_number=1')).rows[0].c).toBe(1);
+    expect((await pool.query('SELECT count(*)::int c FROM draws WHERE participant_id=1 AND round_number=1')).rows[0].c).toBe(1);
 
     const auditRows = (await pool.query(
       `SELECT action, details FROM audit_logs
@@ -238,8 +265,8 @@ describe('administrator', () => {
        ORDER BY id`
     )).rows;
     expect(auditRows).toEqual([
-      { action: 'extra_vote_granted', details: { gender: 'male', round_number: 1 } },
-      { action: 'extra_vote_used', details: { gender: 'male', round_number: 1 } }
+      { action: 'extra_vote_granted', details: { gender: 'female', round_number: 1 } },
+      { action: 'extra_vote_used', details: { gender: 'female', round_number: 1 } }
     ]);
   });
   test('a member cannot receive a second extra-vote permission in the same round', async () => {

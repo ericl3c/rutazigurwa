@@ -207,6 +207,9 @@ describe('administrator', () => {
     await reset(3, 2); const a = await adminAgent();
     const blocked = await a.patch('/api/admin/settings').set(H).send({ action: 'start' });
     expect(blocked.status).toBe(409); expect(blocked.body.error.code).toBe('REPEAT_TARGET_REQUIRED');
+    const wrongGender = await a.put('/api/admin/repeat-match/permissions').set(H).send({ member_ids: [1] });
+    expect(wrongGender.status).toBe(400);
+    expect(wrongGender.body.error.code).toBe('REPEAT_TARGET_GENDER');
     await a.put('/api/admin/repeat-match/permissions').set(H).send({ member_ids: [4] });
     expect((await a.patch('/api/admin/settings').set(H).send({ action: 'start' })).body.status).toBe('open');
     expect((await a.get('/api/admin/settings')).body.counts_match).toBe(false);

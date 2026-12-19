@@ -48,7 +48,22 @@ async function attempt(participantId, db) {
         ORDER BY m.id`, [p.id, s.round_number])).rows;
     if (cands.length === 0) throw new AppError(409, 'NO_CANDIDATES', 'No eligible people are left to draw.');
 
-    const pick = cands[crypto.randomInt(cands.length)];   // cryptographically secure
+    // Avoid a dead end on the final pair: if the only other undrawn
+    // participant is still an available target, assign that person now.
+    const remainingParticipants = (await client.query(
+      `SELECT m.id FROM family_members m
+       WHERE m.is_active AND NOT EXISTS (
+         SELECT 1 FROM draws d
+         WHERE d.participant_id=m.id AND d.round_number=$1
+       ) ORDER BY m.id`,
+      [s.round_number]
+    )).rows;
+    let pick;
+    if (remainingParticipants.length === 2) {
+      const lastParticipantId = remainingParticipants.find((m) => m.id !== p.id)?.id;
+      pick = cands.find((candidate) => candidate.id === lastParticipantId);
+    }
+    if (!pick) pick = cands[crypto.randomInt(cands.length)]; // cryptographically secure
     const ins = await client.query(
       'INSERT INTO draws (participant_id, assigned_member_id, matching_mode, round_number, draw_number) VALUES ($1,$2,$3,$4,$5) RETURNING drawn_at',
       [p.id, pick.id, s.matching_mode, s.round_number, drawNumber]);

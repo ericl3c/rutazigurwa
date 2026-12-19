@@ -37,7 +37,7 @@ export default function LotteryControl() {
   const hasRepeatTarget = repeatMembers.filter((m) => m.repeat_allowed && m.gender === repeatGenderNeeded).length >= requiredRepeatTargets;
   const repeatSelectionUnchanged = selectedRepeatIds.length === repeatMembers.filter((m) => m.repeat_allowed).length &&
     repeatMembers.every((m) => m.repeat_allowed === selectedRepeatIds.includes(m.id));
-  const canStart = selectedMode === s.matching_mode && hasBothGenders && (!mismatchNeedsApproval || s.mismatch_approved || hasRepeatTarget);
+  const canStart = selectedMode === s.matching_mode && hasBothGenders && (!mismatchNeedsApproval || hasRepeatTarget);
   return (
     <>
       <h1>Lottery control</h1>
@@ -57,10 +57,6 @@ export default function LotteryControl() {
             
           </select>
           {selectedMode !== s.matching_mode && <button className="btn" disabled={busy} onClick={() => run({ action: 'set_mode', matching_mode: selectedMode })}>Save matching mode</button>}
-          {!s.counts_match && selectedMode === 'open' && (
-            <div className="alert warn">
-              Save this choice to let members draw anyone of the opposite gender, including someone already drawn by another member. With {s.active_male} active males and {s.active_female} active females, this lets everyone participate despite the gender imbalance.
-            </div>)}
           {selectedMode === 'one_to_one' && (
             <section className="repeat-match-panel">
               <h2>Allow selected members to be drawn more than once</h2>
@@ -84,10 +80,9 @@ export default function LotteryControl() {
               {hasRepeatTarget
                 ? <>The required repeat-match members have been saved. Each selected member can be drawn at most twice.</>
                 : <>There are {s.active_male} active males and {s.active_female} active females. Select and save at least {Math.abs(s.active_male - s.active_female)} active {repeatGenderNeeded} members below. Each selected person can be drawn at most twice.</>}
-              {s.mismatch_approved && !hasRepeatTarget ? <p><strong>You approved this policy.</strong></p> : !hasRepeatTarget && <p><button className="btn" disabled={busy} onClick={() => run({ action: 'approve_mismatch' })}>I have reviewed the numbers and approve</button></p>}
             </div>)}
           {selectedMode === 'one_to_one' && selectedMode !== s.matching_mode && !s.counts_match && (
-            <div className="alert warn">Save one-to-one mode, then save the selected repeat-match members below or approve the one-to-one limitation.</div>)}
+            <div className="alert warn">Save the selected repeat-match members below before starting the lottery.</div>)}
         </>)}
 
         <div className="row gap">

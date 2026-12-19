@@ -95,6 +95,31 @@ describe('drawing', () => {
     const r = await pool.query('SELECT count(*)::int n, count(DISTINCT assigned_member_id)::int u FROM draws');
     expect(r.rows[0]).toEqual({ n: 6, u: 6 });
   });
+  test('Admin-selected target can be drawn twice but not a third time', async () => {
+    await reset(3, 2);
+    await pool.query('INSERT INTO repeat_match_permissions (member_id, round_number) VALUES (4, 1)');
+    await setStatus('open');
+    const first = await performDraw(1);
+    const second = await performDraw(2);
+    expect(first.assignedName).toBe('Woman 0');
+    expect(second.assignedName).toBe('Woman 0');
+    await expect(performDraw(3)).rejects.toMatchObject({ code: 'NO_CANDIDATES' });
+    expect((await pool.query(
+      'SELECT count(*)::int c FROM draws WHERE assigned_member_id=4 AND round_number=1'
+    )).rows[0].c).toBe(2);
+  });
+  test('a male participant cannot draw a second time even with an extra-vote grant', async () => {
+    await setStatus('open');
+    await performDraw(1);
+    await pool.query(
+      "INSERT INTO extra_vote_permissions (member_id, round_number, gender) VALUES (1, 1, 'male')"
+    );
+    const result = await performDraw(1);
+    expect(result.alreadyDrawn).toBe(true);
+    expect((await pool.query(
+      'SELECT count(*)::int c FROM draws WHERE participant_id=1 AND round_number=1'
+    )).rows[0].c).toBe(1);
+  });
   test('no eligible candidates: error and no record', async () => {
     await reset(2, 1); await setStatus('open');
     expect((await performDraw(1)).assignedName).toBe('Woman 0');

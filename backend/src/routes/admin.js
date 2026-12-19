@@ -273,6 +273,9 @@ router.post('/admin/extra-vote/grants', wrap(async (req, res) => {
   if (!['male', 'female'].includes(gender)) {
     throw new AppError(400, 'VALIDATION', 'Choose male or female members.');
   }
+  if (gender === 'male') {
+    throw new AppError(403, 'MALE_EXTRA_VOTE_DISABLED', 'Male members may draw only once.');
+  }
   if (!Array.isArray(rawMemberIds) || rawMemberIds.length < 1 || rawMemberIds.length > 500 ||
       rawMemberIds.some((id) => !Number.isSafeInteger(id) || id < 1) ||
       new Set(rawMemberIds).size !== rawMemberIds.length) {
@@ -723,8 +726,20 @@ router.put('/admin/repeat-match/permissions', wrap(async (req, res) => {
     const settings = (await client.query('SELECT status, round_number FROM lottery_settings WHERE id=1 FOR UPDATE')).rows[0];
     if (!settings || settings.status !== 'not_started') throw new AppError(409, 'LOCKED', 'Repeat-match permissions can only be saved before the lottery starts.');
     if (memberIds.length) {
-      const eligible = await client.query('SELECT id FROM family_members WHERE is_active AND id=ANY($1::int[])', [memberIds]);
+      const eligible = await client.query('SELECT id, gender FROM family_members WHERE is_active AND id=ANY($1::int[])', [memberIds]);
       if (eligible.rowCount !== memberIds.length) throw new AppError(400, 'MEMBER_NOT_ELIGIBLE', 'Every selected member must be active.');
+
+      const counts = (await client.query(`
+        SELECT count(*) FILTER (WHERE gender='male')::int AS males,
+               count(*) FILTER (WHERE gender='female')::int AS females
+        FROM family_members WHERE is_active
+      `)).rows[0];
+      if (counts.males !== counts.females) {
+        const repeatGender = counts.males > counts.females ? 'female' : 'male';
+        if (eligible.rows.some((member) => member.gender !== repeatGender)) {
+          throw new AppError(400, 'REPEAT_TARGET_GENDER', `Only active ${repeatGender} members may be selected as repeat-match targets while group sizes are unequal.`);
+        }
+      }
     }
     await client.query('DELETE FROM repeat_match_permissions WHERE round_number=$1', [settings.round_number]);
     if (memberIds.length) {

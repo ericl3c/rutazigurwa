@@ -63,7 +63,7 @@ export default function LotteryControl() {
               <p className="muted">Choose the women Admin approves to be drawn by up to two different men. Every other woman can be drawn only once.</p>
               {!s.counts_match && <p>With {s.active_male} males and {s.active_female} females, select at least {Math.abs(s.active_male - s.active_female)} active {repeatGenderNeeded} members so everyone in the larger group can draw.</p>}
               <div className="repeat-match-list">
-                {repeatMembers.filter((m) => s.counts_match || m.gender === repeatGenderNeeded).map((m) => (
+                {repeatMembers.filter((m) => (s.counts_match || (m.gender === repeatGenderNeeded))).map((m) => (
                   <label key={m.id} className="repeat-match-member">
                     <input type="checkbox" checked={selectedRepeatIds.includes(m.id)} disabled={!pre || busy}
                       onChange={(e) => setSelectedRepeatIds((ids) => e.target.checked ? [...ids, m.id] : ids.filter((id) => id !== m.id))} />

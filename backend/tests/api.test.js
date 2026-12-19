@@ -2,6 +2,7 @@ process.env.DATABASE_URL = process.env.TEST_DATABASE_URL || 'postgres://postgres
 process.env.SESSION_SECRET = 'test-secret'; process.env.FRONTEND_URL = 'http://localhost:3000';
 const request = require('supertest');
 const bcrypt = require('bcryptjs');
+const crypto = require('crypto');
 const app = require('../src/app');
 const pool = require('../src/db');
 const { performDraw } = require('../src/services/draw');
@@ -133,16 +134,21 @@ describe('drawing', () => {
     await reset(4, 2);
     await pool.query('INSERT INTO repeat_match_permissions (member_id, round_number) VALUES (2, 1)');
     await setStatus('open');
-    const first = await performDraw(1);
-    const second = await performDraw(3);
-    const third = await performDraw(5);
-    expect(first.assignedName).toBe('Woman 0');
-    expect(second.assignedName).toBe('Woman 0');
-    expect(third.assignedName).toBe('Woman 1');
-    await expect(performDraw(6)).rejects.toMatchObject({ code: 'NO_CANDIDATES' });
-    expect((await pool.query(
-      'SELECT count(*)::int c FROM draws WHERE assigned_member_id=2 AND round_number=1'
-    )).rows[0].c).toBe(2);
+    const randomSpy = jest.spyOn(crypto, 'randomInt').mockReturnValue(0);
+    try {
+      const first = await performDraw(1);
+      const second = await performDraw(3);
+      const third = await performDraw(5);
+      expect(first.assignedName).toBe('Woman 0');
+      expect(second.assignedName).toBe('Woman 0');
+      expect(third.assignedName).toBe('Woman 1');
+      await expect(performDraw(6)).rejects.toMatchObject({ code: 'NO_CANDIDATES' });
+      expect((await pool.query(
+        'SELECT count(*)::int c FROM draws WHERE assigned_member_id=2 AND round_number=1'
+      )).rows[0].c).toBe(2);
+    } finally {
+      randomSpy.mockRestore();
+    }
   });
   test('a male participant cannot draw a second time even with an extra-vote grant', async () => {
     await setStatus('open');

@@ -826,8 +826,7 @@ router.patch('/admin/settings', wrap(async (req, res) => {
 
       if (
         s.matching_mode === 'one_to_one' &&
-        c.m !== c.f &&
-        !s.mismatch_approved
+        c.m !== c.f
       ) {
         const repeatGender = c.m > c.f ? 'female' : 'male';
         const requiredRepeatTargets = Math.abs(c.m - c.f);

@@ -832,30 +832,9 @@ router.patch('/admin/settings', wrap(async (req, res) => {
         `)
       ).rows[0];
 
-      if (c.m === 0 || c.f === 0) {
-        throw bad(
-          'NO_PARTICIPANTS',
-          'Both male and female active members are needed.'
-        );
-      }
-
-      if (
-        s.matching_mode === 'one_to_one' &&
-        c.m !== c.f
-      ) {
-        const repeatGender = c.m > c.f ? 'female' : 'male';
-        const requiredRepeatTargets = Math.abs(c.m - c.f);
-        const repeatTargets = await client.query(`
-          SELECT count(*)::int AS count FROM repeat_match_permissions p
-          JOIN family_members m ON m.id=p.member_id
-          WHERE p.round_number=$1 AND m.is_active AND m.gender=$2
-        `, [s.round_number, repeatGender]);
-        if (repeatTargets.rows[0].count < requiredRepeatTargets) {
-          throw bad(
-            'REPEAT_TARGET_REQUIRED',
-            `There are ${c.m} active males and ${c.f} active females. Select at least ${requiredRepeatTargets} active ${repeatGender} members so each selected person can be drawn at most twice and everyone in the larger group can draw.`
-          );
-        }
+      const activeCount = c.m + c.f;
+      if (activeCount < 2) {
+        throw bad('NO_PARTICIPANTS', 'At least two active members are needed.');
       }
 
       await client.query(

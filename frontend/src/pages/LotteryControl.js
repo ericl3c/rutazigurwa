@@ -33,7 +33,8 @@ export default function LotteryControl() {
   const hasBothGenders = s.active_male > 0 && s.active_female > 0;
   const mismatchNeedsApproval = oneToOne && !s.counts_match;
   const repeatGenderNeeded = s.active_male > s.active_female ? 'female' : 'male';
-  const hasRepeatTarget = repeatMembers.some((m) => m.repeat_allowed && m.gender === repeatGenderNeeded);
+  const requiredRepeatTargets = Math.abs(s.active_male - s.active_female);
+  const hasRepeatTarget = repeatMembers.filter((m) => m.repeat_allowed && m.gender === repeatGenderNeeded).length >= requiredRepeatTargets;
   const repeatSelectionUnchanged = selectedRepeatIds.length === repeatMembers.filter((m) => m.repeat_allowed).length &&
     repeatMembers.every((m) => m.repeat_allowed === selectedRepeatIds.includes(m.id));
   const canStart = selectedMode === s.matching_mode && hasBothGenders && (!mismatchNeedsApproval || s.mismatch_approved || hasRepeatTarget);

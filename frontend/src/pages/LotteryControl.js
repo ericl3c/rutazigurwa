@@ -16,9 +16,12 @@ export default function LotteryControl() {
   const load = useCallback(() => Promise.all([api.get('/admin/settings'), api.get('/admin/repeat-match/members')])
     .then(([settings, permissions]) => {
       setS(settings); setSelectedMode(settings.matching_mode); setRepeatMembers(permissions.members);
-      const repeatGender = settings.active_male > settings.active_female
-        ? 'female'
-        : settings.active_female > settings.active_male ? 'male' : null;
+      let repeatGender = null;
+      if (settings.active_male > settings.active_female) {
+        repeatGender = 'female';
+      } else if (settings.active_female > settings.active_male) {
+        repeatGender = 'male';
+      }
       setSelectedRepeatIds(permissions.members
         .filter((m) => m.repeat_allowed && (!repeatGender || m.gender === repeatGender))
         .map((m) => m.id));

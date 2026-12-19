@@ -97,15 +97,17 @@ describe('drawing', () => {
   });
   test('Admin-selected target can be drawn twice but not a third time', async () => {
     await reset(3, 2);
-    await pool.query('INSERT INTO repeat_match_permissions (member_id, round_number) VALUES (4, 1)');
+    await pool.query('INSERT INTO repeat_match_permissions (member_id, round_number) VALUES (2, 1)');
     await setStatus('open');
     const first = await performDraw(1);
-    const second = await performDraw(2);
+    const second = await performDraw(3);
+    const third = await performDraw(5);
     expect(first.assignedName).toBe('Woman 0');
     expect(second.assignedName).toBe('Woman 0');
-    await expect(performDraw(3)).rejects.toMatchObject({ code: 'NO_CANDIDATES' });
+    expect(third.assignedName).toBe('Woman 1');
+    await expect(performDraw(1)).rejects.toMatchObject({ code: 'NO_CANDIDATES' });
     expect((await pool.query(
-      'SELECT count(*)::int c FROM draws WHERE assigned_member_id=4 AND round_number=1'
+      'SELECT count(*)::int c FROM draws WHERE assigned_member_id=2 AND round_number=1'
     )).rows[0].c).toBe(2);
   });
   test('a male participant cannot draw a second time even with an extra-vote grant', async () => {

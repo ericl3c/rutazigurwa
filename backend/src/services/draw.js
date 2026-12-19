@@ -24,7 +24,7 @@ async function attempt(participantId, db) {
     const p = (await client.query('SELECT id, gender, is_active FROM family_members WHERE id=$1 FOR NO KEY UPDATE', [participantId])).rows[0];
     if (!p || !p.is_active) throw new AppError(403, 'NOT_ELIGIBLE', 'You are not eligible to participate.');
     const priorResults = await existingResults(client, p.id, s.round_number);
-    if (priorResults.length >= 2) {
+    if (priorResults.length >= 2 || (p.gender === 'male' && priorResults.length >= 1)) {
       const prior = priorResults[priorResults.length - 1];
       await client.query('COMMIT');
       return { alreadyDrawn: true, assignedName: prior.assigned_name, drawnAt: prior.drawn_at, drawNumber: prior.draw_number };

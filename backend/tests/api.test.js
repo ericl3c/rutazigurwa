@@ -99,11 +99,17 @@ describe('drawing', () => {
     await reset(20, 13);
     await pool.query(`
       INSERT INTO repeat_match_permissions (member_id, round_number)
-      SELECT id, 1 FROM family_members
-      WHERE gender='female' AND id BETWEEN 21 AND 27
+      SELECT id, 1 FROM (
+        SELECT id, row_number() OVER (ORDER BY id) AS position
+        FROM family_members WHERE gender='female'
+      ) women
+      WHERE position <= 7
     `);
     await setStatus('open');
-    for (let id = 1; id <= 20; id++) await performDraw(id);
+    const maleIds = (await pool.query(
+      "SELECT id FROM family_members WHERE gender='male' ORDER BY id"
+    )).rows.map((row) => row.id);
+    for (const id of maleIds) await performDraw(id);
     const totals = await pool.query(`
       SELECT count(*)::int AS draws,
              count(DISTINCT participant_id)::int AS men_drawn,

@@ -55,14 +55,19 @@ async function attempt(participantId, db) {
     if (s.status === 'paused') throw new AppError(409, 'PAUSED', 'The lottery is paused. Please try again later.');
     if (s.status === 'closed') throw new AppError(409, 'CLOSED', 'The lottery is closed. Participation has ended.');
 
-    const oneToOne = s.matching_mode === 'one_to_one';
+    // A target may be drawn once by default, or at most twice when Admin
+    // explicitly selected that member for repeat matching in this round.
     const cands = (await client.query(
       `SELECT m.id, m.full_name FROM family_members m
         WHERE m.is_active AND m.gender <> $1 AND m.id <> $2
-          AND ($3::boolean = false
-            OR EXISTS (SELECT 1 FROM repeat_match_permissions rp WHERE rp.member_id=m.id AND rp.round_number=$4)
-            OR NOT EXISTS (SELECT 1 FROM draws d WHERE d.assigned_member_id = m.id AND d.round_number = $4))
-        ORDER BY m.id`, [p.gender, p.id, oneToOne, s.round_number])).rows;
+          AND (
+            SELECT count(*) FROM draws d
+            WHERE d.assigned_member_id = m.id AND d.round_number = $3
+          ) < CASE WHEN EXISTS (
+            SELECT 1 FROM repeat_match_permissions rp
+            WHERE rp.member_id = m.id AND rp.round_number = $3
+          ) THEN 2 ELSE 1 END
+        ORDER BY m.id`, [p.gender, p.id, s.round_number])).rows;
     if (cands.length === 0) throw new AppError(409, 'NO_CANDIDATES', 'No eligible people are left to draw.');
 
     const pick = cands[crypto.randomInt(cands.length)];   // cryptographically secure

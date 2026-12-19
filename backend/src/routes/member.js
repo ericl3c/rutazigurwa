@@ -55,8 +55,9 @@ router.get('/member/me', requireMember, wrap(async (req, res) => {
      WHERE member_id=$1 AND round_number=$2`,
     [req.member.id, state.round_number]
   )).rows[0] || null;
-  const extraVoteAvailable = results.length === 1 && permission &&
-    !permission.used_at && permission.gender === req.member.gender;
+  const extraVoteAvailable = req.member.gender === 'female' &&
+    results.length === 1 && permission && !permission.used_at &&
+    permission.gender === req.member.gender;
   res.json({ name: req.member.full_name, member_code: req.member.member_code,
     lottery_status: state.status, lottery_round: state.round_number,
     has_drawn: results.length > 0, vote_count: results.length,

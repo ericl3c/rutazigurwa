@@ -16,6 +16,7 @@ export default function FinanceWorkspace() {
   const [donations, setDonations] = useState([]);
   const [expenses, setExpenses] = useState([]);
   const [ledger, setLedger] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
   const [categories, setCategories] = useState([]);
   const [query, setQuery] = useState('');
   const [selectedContribution, setSelectedContribution] = useState(null);
@@ -48,18 +49,20 @@ export default function FinanceWorkspace() {
 
   const loadData = useCallback(async () => {
     if (!seasonId) return;
-    const [d, c, dn, ex, l] = await Promise.all([
+    const [d, c, dn, ex, l, a] = await Promise.all([
       api.get('/finance/dashboard?season_id=' + seasonId),
       api.get('/finance/contributions?season_id=' + seasonId),
       api.get('/finance/donations?season_id=' + seasonId),
       api.get('/finance/expenses?season_id=' + seasonId),
       api.get('/finance/ledger?season_id=' + seasonId),
+      api.get('/finance/audit-logs'),
     ]);
     setDashboard(d);
     setContributions(c.data || []);
     setDonations(dn.data || []);
     setExpenses(ex.data || []);
     setLedger(l.data || []);
+    setAuditLogs(a.data || []);
   }, [seasonId]);
 
   useEffect(() => {
@@ -250,7 +253,7 @@ export default function FinanceWorkspace() {
       </>}
 
       {section === 'ledger' && <div className="table-wrap"><table><thead><tr><th>Date</th><th>Type</th><th>Description</th><th>Direction</th><th>Amount</th></tr></thead><tbody>{ledger.map((l) => <tr key={l.id}><td>{fmtDate(l.created_at)}</td><td>{l.transaction_type}</td><td>{l.description || l.source_type + ' #' + l.source_id}</td><td>{l.direction}</td><td>{money(l.amount)} RWF</td></tr>)}</tbody></table></div>}
-      {section === 'audit' && <div className="table-wrap"><table><thead><tr><th>Date</th><th>Role</th><th>Action</th><th>Entity</th><th>Details</th></tr></thead><tbody>{ledger.length === 0 ? <tr><td colSpan="5">No ledger activity yet.</td></tr> : ledger.map((l) => <tr key={l.id}><td>{fmtDate(l.created_at)}</td><td>Ledger</td><td>{l.transaction_type}</td><td>{l.source_type} #{l.source_id}</td><td>{l.description}</td></tr>)}</tbody></table></div>}
+      {section === 'audit' && <div className="table-wrap"><table><thead><tr><th>Date</th><th>Role</th><th>Action</th><th>Entity</th><th>Details</th></tr></thead><tbody>{auditLogs.length === 0 ? <tr><td colSpan="5">No audit activity yet.</td></tr> : auditLogs.map((a) => <tr key={a.id}><td>{fmtDate(a.created_at)}</td><td>{a.actor_role}</td><td>{a.action}</td><td>{a.entity_type} #{a.entity_id || '-'}</td><td>{JSON.stringify(a.details || {})}</td></tr>)}</tbody></table></div>}
     </>
   );
 }

@@ -80,7 +80,9 @@ async function request(method, path, body) {
       data.error?.message ||
         data.message ||
         (res.status === 401
-          ? "Administrator login required. Please log in again."
+          ? scope === "finance" ? "Financial staff login required. Please log in again."
+            : scope === "member" ? "Member login required. Please log in again."
+              : "Administrator login required. Please log in again."
           : "Something went wrong. Please try again.")
     );
   }

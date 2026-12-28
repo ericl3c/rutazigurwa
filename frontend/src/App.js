@@ -15,6 +15,8 @@ import FinanceLogin from './pages/FinanceLogin';
 import FinanceLayout from './pages/FinanceLayout';
 import FinanceWorkspace from './pages/FinanceWorkspace';
 import FinancialUsers from './pages/FinancialUsers';
+import FinanceAccount from './pages/FinanceAccount';
+import FinancialAuditHistory from './pages/FinancialAuditHistory';
 
 export default function App() {
   return (
@@ -31,6 +33,7 @@ export default function App() {
         <Route path="audit" element={<AuditLog />} />
         <Route path="account" element={<AdminAccount />} />
         <Route path="financial-users" element={<FinancialUsers />} />
+        <Route path="financial-audit" element={<FinancialAuditHistory />} />
       </Route>
       <Route path="/finance/login" element={<FinanceLogin />} />
       <Route path="/finance" element={<FinanceLayout />}>
@@ -41,6 +44,7 @@ export default function App() {
         <Route path="approvals" element={<FinanceWorkspace />} />
         <Route path="ledger" element={<FinanceWorkspace />} />
         <Route path="audit" element={<FinanceWorkspace />} />
+        <Route path="account" element={<FinanceAccount />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

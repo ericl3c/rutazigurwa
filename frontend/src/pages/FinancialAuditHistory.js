@@ -26,7 +26,7 @@ export default function FinancialAuditHistory() {
           <tbody>
             {rows.map((row) => <tr key={row.id}>
               <td>{fmtDate(row.created_at)}</td>
-              <td>{row.actor_username || row.actor_user_id || 'System/Admin'}</td>
+              <td>{row.actor_username || row.details?.approver_name || row.details?.username || row.actor_user_id || 'System/Admin'}</td>
               <td>{row.actor_role}</td>
               <td>{row.action}</td>
               <td>{row.entity_type} #{row.entity_id || '-'}</td>

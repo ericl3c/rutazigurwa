@@ -128,7 +128,7 @@ router.post('/finance/login', wrap(async (req, res) => {
   if (!name || typeof password !== 'string' || name.length > 60 || password.length > 200) {
     throw new AppError(401, 'INVALID_CREDENTIALS', 'Incorrect username or password.');
   }
-  const result = await pool.query('SELECT id, password_hash, role, is_active FROM financial_users WHERE username=$1', [name]);
+  const result = await pool.query('SELECT id, username, password_hash, role, is_active FROM financial_users WHERE username=$1', [name]);
   const user = result.rows[0];
   const valid = await bcrypt.compare(password, user ? user.password_hash : DUMMY_HASH);
   if (!user || !user.is_active || !valid) throw new AppError(401, 'INVALID_CREDENTIALS', 'Incorrect username or password.');

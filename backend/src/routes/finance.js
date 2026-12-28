@@ -67,6 +67,43 @@ const withClient = async (work) => {
   }
 };
 
+
+// Apply stored member credits to a season's contribution obligations.
+// This is an internal allocation only: it does not create a financial-ledger entry.
+const applyMemberCredits = async (client, seasonId) => {
+  const rows = (await client.query(
+    `SELECT sc.id AS contribution_id, sc.member_id, sc.required_amount
+     FROM season_contributions sc
+     JOIN member_contribution_credit_balances b ON b.member_id=sc.member_id AND b.available_amount > 0
+     WHERE sc.season_id=$1 AND sc.credit_applied=0
+     ORDER BY sc.member_id
+     FOR UPDATE OF sc`,
+    [seasonId]
+  )).rows;
+  let appliedTotal = 0;
+  for (const row of rows) {
+    const balance = (await client.query(
+      'SELECT available_amount FROM member_contribution_credit_balances WHERE member_id=$1 FOR UPDATE',
+      [row.member_id]
+    )).rows[0];
+    const available = Number(balance?.available_amount || 0);
+    const amount = Math.min(available, Number(row.required_amount));
+    if (amount <= 0) continue;
+    await client.query(
+      'UPDATE member_contribution_credit_balances SET available_amount=available_amount-$1,updated_at=now() WHERE member_id=$2',
+      [amount, row.member_id]
+    );
+    await client.query('UPDATE season_contributions SET credit_applied=$1 WHERE id=$2', [amount, row.contribution_id]);
+    await client.query(
+      `INSERT INTO member_contribution_credit_history(member_id,source_season_id,target_season_id,entry_type,amount,description)
+       VALUES($1,NULL,$2,'applied',$3,'Member contribution credit applied to a new season')`,
+      [row.member_id, seasonId, amount]
+    );
+    appliedTotal += amount;
+  }
+  return appliedTotal.toFixed(2);
+};
+
 // Admin-only season list used by the season-closing screen.
 router.get('/admin/finance/seasons', requireAdmin, wrap(async (req, res) => {
   const r = await pool.query('SELECT id,name,start_date,end_date,status,opening_balance FROM seasons ORDER BY start_date DESC');
@@ -248,6 +285,7 @@ router.post('/admin/finance/seasons/:id/close', requireAdmin, wrap(async (req, r
       'INSERT INTO season_contributions(season_id,member_id,required_amount) SELECT $1,id,$2 FROM family_members WHERE is_active=true',
       [next.id, contribution]
     );
+    await applyMemberCredits(client, next.id);
     await client.query(
       'INSERT INTO season_transfers(from_season_id,to_season_id,amount,transferred_by_admin) VALUES($1,$2,$3,$4)',
       [id,next.id,balance,req.adminId]
@@ -347,6 +385,7 @@ router.patch('/finance/seasons/:id/activate', allow('financialist'), wrap(async 
     if (active) throw new AppError(409, 'ACTIVE_SEASON_EXISTS', 'Close the current active season before activating another season.');
     const r = await client.query("UPDATE seasons SET status='active' WHERE id=$1 AND status='draft' RETURNING *", [id]);
     if (!r.rows[0]) throw new AppError(404, 'NOT_FOUND', 'Draft season not found.');
+    await applyMemberCredits(client, id);
     await audit(client, financeActor(req), 'season_activated', 'season', id);
     return r.rows[0];
   });
@@ -357,17 +396,19 @@ router.get('/finance/contributions', allow('financialist', 'auditor'), wrap(asyn
   if (!Number.isSafeInteger(seasonId) || seasonId < 1) throw new AppError(400, 'VALIDATION', 'Choose a season.');
   const q = String(req.query.q || '').trim().slice(0, 100);
   const r = await pool.query(`
-    SELECT sc.id AS contribution_id, sc.required_amount, m.id AS member_id, m.member_code,
+    SELECT sc.id AS contribution_id, sc.required_amount, sc.credit_applied, m.id AS member_id, m.member_code,
       m.full_name, m.phone_number,
       COALESCE(SUM(p.amount) FILTER (WHERE p.status='confirmed'),0)::numeric(14,2) AS amount_paid,
-      GREATEST(sc.required_amount-COALESCE(SUM(p.amount) FILTER (WHERE p.status='confirmed'),0),0)::numeric(14,2) AS remaining,
-      CASE WHEN COALESCE(SUM(p.amount) FILTER (WHERE p.status='confirmed'),0) >= sc.required_amount THEN 'paid'
-           WHEN COALESCE(SUM(p.amount) FILTER (WHERE p.status='confirmed'),0) > 0 THEN 'partially_paid' ELSE 'unpaid' END AS payment_status
+      GREATEST(sc.required_amount-sc.credit_applied-COALESCE(SUM(p.amount) FILTER (WHERE p.status='confirmed'),0),0)::numeric(14,2) AS remaining,
+      COALESCE(b.available_amount,0)::numeric(14,2) AS credit_available,
+      CASE WHEN sc.credit_applied+COALESCE(SUM(p.amount) FILTER (WHERE p.status='confirmed'),0) >= sc.required_amount THEN 'paid'
+           WHEN sc.credit_applied+COALESCE(SUM(p.amount) FILTER (WHERE p.status='confirmed'),0) > 0 THEN 'partially_paid' ELSE 'unpaid' END AS payment_status
     FROM season_contributions sc
     JOIN family_members m ON m.id=sc.member_id
     LEFT JOIN payments p ON p.contribution_id=sc.id
+    LEFT JOIN member_contribution_credit_balances b ON b.member_id=m.id
     WHERE sc.season_id=$1 AND ($2='' OR m.full_name ILIKE '%'||$2||'%' OR m.phone_number ILIKE '%'||$2||'%' OR m.member_code ILIKE '%'||$2||'%')
-    GROUP BY sc.id,m.id ORDER BY m.full_name
+    GROUP BY sc.id,m.id,b.available_amount ORDER BY m.full_name
   `, [seasonId, q]);
   res.json({ data: r.rows });
 }));
@@ -381,7 +422,8 @@ router.post('/finance/seasons/:id/sync-members', allow('financialist'), wrap(asy
      ON CONFLICT (season_id,member_id) DO NOTHING`,
     [id]
   );
-  res.json({ ok: true, members_added: r.rowCount });
+  const appliedCredit = await withClient((client) => applyMemberCredits(client, id));
+  res.json({ ok: true, members_added: r.rowCount, credit_applied: appliedCredit });
 }));
 
 router.post('/finance/payments', allow('financialist'), wrap(async (req, res) => {
@@ -395,19 +437,33 @@ router.post('/finance/payments', allow('financialist'), wrap(async (req, res) =>
     if (!c) throw new AppError(404, 'NOT_FOUND', 'Contribution record not found.');
     if (c.season_status !== 'active') throw new AppError(409, 'SEASON_NOT_ACTIVE', 'Payments can only be recorded for an active season.');
     const paid = Number((await client.query("SELECT COALESCE(SUM(amount),0) AS total FROM payments WHERE contribution_id=$1 AND status='confirmed'", [contributionId])).rows[0].total);
-    if (Number(value) + paid > Number(c.required_amount) + 0.0001) throw new AppError(409, 'OVERPAYMENT', 'This payment is greater than the remaining contribution amount.');
+    const remainingBeforePayment = Math.max(0, Number(c.required_amount) - Number(c.credit_applied || 0) - paid);
+    const overpayment = Math.max(0, Number(value) - remainingBeforePayment);
     const p = (await client.query(
       `INSERT INTO payments(contribution_id,amount,payment_method,transaction_reference,comment,recorded_by)
        VALUES($1,$2,$3,$4,$5,$6) RETURNING *`,
       [contributionId, value, paymentMethod, transaction_reference || null, comment || null, req.financeUser.id]
     )).rows[0];
+    if (overpayment > 0) {
+      await client.query(
+        `INSERT INTO member_contribution_credit_balances(member_id,available_amount)
+         VALUES($1,$2)
+         ON CONFLICT(member_id) DO UPDATE SET available_amount=member_contribution_credit_balances.available_amount+EXCLUDED.available_amount,updated_at=now()`,
+        [c.member_id, overpayment.toFixed(2)]
+      );
+      await client.query(
+        `INSERT INTO member_contribution_credit_history(member_id,source_season_id,source_payment_id,entry_type,amount,description)
+         VALUES($1,$2,$3,'earned',$4,'Contribution payment exceeded the season amount; excess saved for a future season')`,
+        [c.member_id, c.season_id, p.id, overpayment.toFixed(2)]
+      );
+    }
     await client.query(
       `INSERT INTO financial_ledger(season_id,transaction_type,direction,amount,source_type,source_id,description,recorded_by)
        VALUES($1,'contribution','credit',$2,'payment',$3,$4,$5)`,
       [c.season_id, value, p.id, 'Member contribution; no incoming transaction fee deducted.', req.financeUser.id]
     );
-    await audit(client, financeActor(req), 'contribution_payment_recorded', 'payment', p.id, { amount: value, payment_method: paymentMethod, transaction_charge: 0 });
-    return p;
+    await audit(client, financeActor(req), 'contribution_payment_recorded', 'payment', p.id, { amount: value, payment_method: paymentMethod, transaction_charge: 0, overpayment_credit: overpayment.toFixed(2) });
+    return { ...p, overpayment_credit: overpayment.toFixed(2), member_credit_balance: (await client.query('SELECT available_amount FROM member_contribution_credit_balances WHERE member_id=$1', [c.member_id])).rows[0]?.available_amount || '0.00' };
   });
   res.status(201).json({ ...result, transaction_charge: '0.00', credited_amount: value });
 }));

@@ -149,6 +149,7 @@ router.post('/admin/finance/seasons/:id/close', requireAdmin, wrap(async (req, r
       FROM financial_ledger WHERE season_id=$1
     `, [id,current.opening_balance])).rows[0];
     const balance = money(balanceRow.balance, 'Closing balance', true);
+    await client.query("UPDATE seasons SET status='closing' WHERE id=$1", [id]);
     const next = (await client.query(
       "INSERT INTO seasons(name,start_date,end_date,contribution_amount,opening_balance,status) VALUES($1,$2,$3,$4,$5,'active') RETURNING *",
       [name,next_start_date,next_end_date,contribution,balance]
@@ -419,6 +420,7 @@ router.post('/finance/expenses/:id/pay', allow('financialist'), wrap(async (req,
     const expense = (await client.query('SELECT * FROM expenses WHERE id=$1 FOR UPDATE', [id])).rows[0];
     if (!expense) throw new AppError(404, 'NOT_FOUND', 'Expense not found.');
     if (expense.status !== 'approved') throw new AppError(409, 'INVALID_STATUS', 'Only approved expenses can be paid.');
+    if (expense.payment_method === 'cash' && Number(charge) > 0) throw new AppError(400, 'INVALID_CHARGE', 'Cash expenses cannot have a mobile or bank transaction charge.');
     const r = (await client.query(
       "UPDATE expenses SET transaction_charge=$1,transaction_reference=$2,status='paid',paid_at=now() WHERE id=$3 RETURNING *",
       [charge, reference, id]

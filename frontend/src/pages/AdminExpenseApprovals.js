@@ -58,7 +58,7 @@ export default function AdminExpenseApprovals() {
       {message && <Alert kind="success">{message}</Alert>}
       <div className="table-wrap">
         <table>
-          <thead><tr><th>Date</th><th>Expense</th><th>Submitted by</th><th>Amount</th><th>Payment method</th><th>Status</th><th>Approved / rejected by</th><th>Action</th></tr></thead>
+          <thead><tr><th>Date</th><th>Expense</th><th>Submitted by</th><th>Amount</th><th>Payment method</th><th>Status</th><th>Approved by</th><th>Action</th></tr></thead>
           <tbody>
             {rows.map((row) => <tr key={row.id}>
               <td>{fmtDate(row.created_at)}</td>

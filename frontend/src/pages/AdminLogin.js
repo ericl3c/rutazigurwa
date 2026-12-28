@@ -23,6 +23,7 @@ export default function AdminLogin() {
         <input id="p" type="password" value={p} onChange={(e) => setP(e.target.value)} autoComplete="current-password" required />
         <Alert>{err}</Alert>
         <button className="btn primary block" disabled={busy}>{busy ? 'Signing in...' : 'Login'}</button>
+        <p className="muted"><a href="/finance/login">Financial staff login</a></p>
       </form>
     </main>
   );

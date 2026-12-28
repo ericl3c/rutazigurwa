@@ -844,6 +844,54 @@ router.patch('/admin/settings', wrap(async (req, res) => {
         throw bad('NO_PARTICIPANTS', 'At least two active members are needed.');
       }
 
+      if (c.m === 0 || c.f === 0) {
+        throw bad('NO_OPPOSITE_GENDER', 'At least one active male and one active female are required.');
+      }
+
+      // Automatically choose repeat targets from the smaller gender group.
+      // The number selected equals the difference between the two groups,
+      // allowing every target to be selected once before any repeat occurs.
+      const repeatCount = Math.abs(c.m - c.f);
+      await client.query(
+        'DELETE FROM repeat_match_permissions WHERE round_number=$1',
+        [s.round_number]
+      );
+      if (repeatCount > 0) {
+        const repeatGender = c.m > c.f ? 'female' : 'male';
+        const smallerGroupCount = Math.min(c.m, c.f);
+        if (repeatCount > smallerGroupCount) {
+          throw bad(
+            'GROUP_SIZE_GAP_TOO_LARGE',
+            'The larger gender group cannot be matched safely with a maximum of two selections per target. Please review the active member counts.'
+          );
+        }
+        const repeatTargets = (await client.query(
+          `SELECT id FROM family_members
+           WHERE is_active AND gender=$1
+           ORDER BY random()
+           LIMIT $2`,
+          [repeatGender, repeatCount]
+        )).rows.map((row) => row.id);
+        if (repeatTargets.length !== repeatCount) {
+          throw bad('REPEAT_TARGET_SELECTION_FAILED', 'The system could not select enough automatic repeat targets.');
+        }
+        await client.query(
+          `INSERT INTO repeat_match_permissions (member_id, round_number)
+           SELECT unnest($1::int[]), $2`,
+          [repeatTargets, s.round_number]
+        );
+        await client.query(
+          `INSERT INTO audit_logs
+           (admin_id, action, entity_type, entity_id, details)
+           VALUES ($1,'repeat_targets_auto_selected','lottery_settings',$2,$3::jsonb)`,
+          [req.adminId, String(s.round_number), JSON.stringify({
+            target_gender: repeatGender,
+            repeat_count: repeatCount,
+            member_ids: repeatTargets
+          })]
+        );
+      }
+
       await client.query(
         `UPDATE lottery_settings
          SET status='open', started_at=now()

@@ -78,7 +78,8 @@ app.use(
   "/api",
   requireCustomHeader,
   require("./routes/member"),
-  require("./routes/admin")
+  require("./routes/admin"),
+  require("./routes/finance")
 );
 
 // Handle unknown routes.

@@ -33,10 +33,10 @@ export default function FinanceLayout() {
         <p className="finance-user">{user.username} · {user.role.replace('_', ' ')}</p>
         <nav>
           <Link to="/finance" icon={LayoutDashboard}>Overview</Link>
-          <Link to="/finance/seasons" icon={CalendarDays}>Seasons & Contributions</Link>
-          <Link to="/finance/donations" icon={HandCoins}>Donations</Link>
+          {user.role !== 'expense_approver' && <Link to="/finance/seasons" icon={CalendarDays}>Seasons & Contributions</Link>}
+          {user.role !== 'expense_approver' && <Link to="/finance/donations" icon={HandCoins}>Donations</Link>}
           <Link to="/finance/expenses" icon={ReceiptText}>Expenses</Link>
-          <Link to="/finance/approvals" icon={ClipboardCheck}>Expense Approvals</Link>
+          {user.role === 'expense_approver' && <Link to="/finance/approvals" icon={ClipboardCheck}>Expense Approvals</Link>}
           <Link to="/finance/ledger" icon={Wallet}>Ledger & Transactions</Link>
           <Link to="/finance/audit" icon={ScrollText}>Audit History</Link>
         </nav>

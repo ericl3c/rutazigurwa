@@ -36,7 +36,6 @@ export default function FinanceWorkspace() {
   const role = user?.role;
   const canRecord = role === 'financialist';
   const canApprove = role === 'expense_approver';
-  const isAuditor = role === 'auditor';
   const section = location.pathname.split('/')[2] || 'dashboard';
 
   const loadSeasons = useCallback(async () => {

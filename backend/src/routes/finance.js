@@ -251,6 +251,19 @@ router.get('/finance/contributions', wrap(async (req, res) => {
   `, [seasonId, q]);
   res.json({ data: r.rows });
 }));
+router.post('/finance/seasons/:id/sync-members', allow('financialist'), wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  const r = await pool.query(
+    `INSERT INTO season_contributions(season_id,member_id,required_amount)
+     SELECT s.id,m.id,s.contribution_amount
+     FROM seasons s CROSS JOIN family_members m
+     WHERE s.id=$1 AND s.status='active' AND m.is_active=true
+     ON CONFLICT (season_id,member_id) DO NOTHING`,
+    [id]
+  );
+  res.json({ ok: true, members_added: r.rowCount });
+}));
+
 router.post('/finance/payments', allow('financialist'), wrap(async (req, res) => {
   const { contribution_id, amount, payment_method, transaction_reference, comment } = req.body || {};
   const contributionId = Number(contribution_id);

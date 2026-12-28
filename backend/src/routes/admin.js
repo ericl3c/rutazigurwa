@@ -3,6 +3,18 @@ const router = require('express').Router();
 const bcrypt = require('bcryptjs');
 const rateLimit = require('express-rate-limit');
 const pool = require('../db');
+
+const queryReadWithRetry = async (query, values = []) => {
+  const retryable = new Set(['ECONNRESET', 'ECONNREFUSED', 'EPIPE', '57P01', '08006']);
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await pool.query(query, values);
+    } catch (error) {
+      if (!retryable.has(error.code) || attempt >= 2) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250 * (2 ** attempt)));
+    }
+  }
+};
 const { AppError, wrap } = require('../errors');
 const { requireAdmin } = require('../middleware/auth');
 const { issueToken } = require('../services/authToken');
@@ -213,16 +225,10 @@ router.get('/admin/dashboard', wrap(async (req, res) => {
         1
       ) AS round_number
   `;
-  let r;
-  try {
-    r = await pool.query(dashboardQuery);
-  } catch (error) {
-    if (!['ECONNRESET', 'ECONNREFUSED', 'EPIPE'].includes(error.code)) throw error;
-    r = await pool.query(dashboardQuery);
-  }
+  const r = await queryReadWithRetry(dashboardQuery);
 
   // Get family members in ascending order
-  const members = await pool.query(`
+  const members = await queryReadWithRetry(`
     SELECT id, full_name, gender, phone_number, is_active
     FROM family_members
     ORDER BY full_name ASC;

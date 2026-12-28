@@ -123,6 +123,57 @@ router.post('/finance/login', wrap(async (req, res) => {
   res.json({ ok: true, user: { id: user.id, username: user.username, role: user.role }, access_token: issueToken(user.role, user.id) });
 }));
 
+// Closing is an Admin-controlled operation; the next season is created in the same transaction.
+router.post('/finance/seasons/:id/close', requireAdmin, wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  const { next_name, next_start_date, next_end_date, next_contribution_amount } = req.body || {};
+  const name = String(next_name || '').trim();
+  if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(next_start_date || '') || !/^\d{4}-\d{2}-\d{2}$/.test(next_end_date || '')) {
+    throw new AppError(400, 'VALIDATION', 'Provide the next season name and dates.');
+  }
+  const contribution = money(next_contribution_amount, 'Next season contribution', true);
+  const result = await withClient(async (client) => {
+    const current = (await client.query('SELECT * FROM seasons WHERE id=$1 FOR UPDATE', [id])).rows[0];
+    if (!current || !['active','closing'].includes(current.status)) throw new AppError(409, 'INVALID_SEASON', 'Only an active season can be closed.');
+    const pending = (await client.query("SELECT COUNT(*)::int AS count FROM expenses WHERE season_id=$1 AND status IN ('pending_approval','approved')", [id])).rows[0].count;
+    if (pending > 0) throw new AppError(409, 'PENDING_EXPENSES', 'Resolve all pending or approved-but-unpaid expenses before closing the season.');
+    const balanceRow = (await client.query(`
+      SELECT ($2::numeric + COALESCE(SUM(amount) FILTER (WHERE direction='credit' AND transaction_type <> 'opening_balance'),0)
+       - COALESCE(SUM(amount) FILTER (WHERE direction='debit'),0))::numeric(14,2) AS balance
+      FROM financial_ledger WHERE season_id=$1
+    `, [id,current.opening_balance])).rows[0];
+    const balance = money(balanceRow.balance, 'Closing balance', true);
+    const next = (await client.query(
+      "INSERT INTO seasons(name,start_date,end_date,contribution_amount,opening_balance,status) VALUES($1,$2,$3,$4,$5,'active') RETURNING *",
+      [name,next_start_date,next_end_date,contribution,balance]
+    )).rows[0];
+    await client.query(
+      'INSERT INTO season_contributions(season_id,member_id,required_amount) SELECT $1,id,$2 FROM family_members WHERE is_active=true',
+      [next.id, contribution]
+    );
+    await client.query(
+      'INSERT INTO season_transfers(from_season_id,to_season_id,amount,transferred_by_admin) VALUES($1,$2,$3,$4)',
+      [id,next.id,balance,req.adminId]
+    );
+    if (Number(balance) > 0) {
+      await client.query(
+        `INSERT INTO financial_ledger(season_id,transaction_type,direction,amount,source_type,source_id,description)
+         VALUES($1,'opening_balance','credit',$4,'season_transfer',$2,$3)`,
+        [next.id,id,'Opening balance carried forward from season ' + current.name,balance]
+      );
+    }
+    await client.query("UPDATE seasons SET status='closed',closed_at=now() WHERE id=$1", [id]);
+    await client.query(
+      `INSERT INTO audit_logs(admin_id,action,entity_type,entity_id,details)
+       VALUES($1,'season_closed_and_carried_forward','season',$2,$3::jsonb)`,
+      [req.adminId,String(id),JSON.stringify({ next_season_id: next.id, carry_forward_amount: balance })]
+    );
+    return { closed_season_id: id, next_season: next, carried_forward_amount: balance };
+  });
+  res.status(201).json(result);
+}));
+
+
 router.use('/finance', authenticateFinance);
 router.get('/finance/me', (req, res) => res.json(req.financeUser));
 
@@ -165,7 +216,8 @@ router.post('/finance/seasons', allow('financialist'), wrap(async (req, res) => 
 router.patch('/finance/seasons/:id/activate', allow('financialist'), wrap(async (req, res) => {
   const id = Number(req.params.id);
   const updated = await withClient(async (client) => {
-    await client.query("UPDATE seasons SET status='draft' WHERE status='active'");
+    const active = (await client.query("SELECT id FROM seasons WHERE status='active' AND id<>$1", [id])).rows[0];
+    if (active) throw new AppError(409, 'ACTIVE_SEASON_EXISTS', 'Close the current active season before activating another season.');
     const r = await client.query("UPDATE seasons SET status='active' WHERE id=$1 AND status='draft' RETURNING *", [id]);
     if (!r.rows[0]) throw new AppError(404, 'NOT_FOUND', 'Draft season not found.');
     await audit(client, financeActor(req), 'season_activated', 'season', id);
@@ -421,54 +473,5 @@ router.get('/finance/expense-categories', wrap(async (req, res) => {
   res.json({ data: r.rows });
 }));
 
-// Closing is an Admin-controlled operation; the next season is created in the same transaction.
-router.post('/finance/seasons/:id/close', requireAdmin, wrap(async (req, res) => {
-  const id = Number(req.params.id);
-  const { next_name, next_start_date, next_end_date, next_contribution_amount } = req.body || {};
-  const name = String(next_name || '').trim();
-  if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(next_start_date || '') || !/^\d{4}-\d{2}-\d{2}$/.test(next_end_date || '')) {
-    throw new AppError(400, 'VALIDATION', 'Provide the next season name and dates.');
-  }
-  const contribution = money(next_contribution_amount, 'Next season contribution', true);
-  const result = await withClient(async (client) => {
-    const current = (await client.query('SELECT * FROM seasons WHERE id=$1 FOR UPDATE', [id])).rows[0];
-    if (!current || !['active','closing'].includes(current.status)) throw new AppError(409, 'INVALID_SEASON', 'Only an active season can be closed.');
-    const pending = (await client.query("SELECT COUNT(*)::int AS count FROM expenses WHERE season_id=$1 AND status IN ('pending_approval','approved')", [id])).rows[0].count;
-    if (pending > 0) throw new AppError(409, 'PENDING_EXPENSES', 'Resolve all pending or approved-but-unpaid expenses before closing the season.');
-    const balanceRow = (await client.query(`
-      SELECT ($2::numeric + COALESCE(SUM(amount) FILTER (WHERE direction='credit' AND transaction_type <> 'opening_balance'),0)
-       - COALESCE(SUM(amount) FILTER (WHERE direction='debit'),0))::numeric(14,2) AS balance
-      FROM financial_ledger WHERE season_id=$1
-    `, [id,current.opening_balance])).rows[0];
-    const balance = money(balanceRow.balance, 'Closing balance', true);
-    const next = (await client.query(
-      "INSERT INTO seasons(name,start_date,end_date,contribution_amount,opening_balance,status) VALUES($1,$2,$3,$4,$5,'active') RETURNING *",
-      [name,next_start_date,next_end_date,contribution,balance]
-    )).rows[0];
-    await client.query(
-      'INSERT INTO season_contributions(season_id,member_id,required_amount) SELECT $1,id,$2 FROM family_members WHERE is_active=true',
-      [next.id, contribution]
-    );
-    await client.query(
-      'INSERT INTO season_transfers(from_season_id,to_season_id,amount,transferred_by_admin) VALUES($1,$2,$3,$4)',
-      [id,next.id,balance,req.adminId]
-    );
-    if (Number(balance) > 0) {
-      await client.query(
-        `INSERT INTO financial_ledger(season_id,transaction_type,direction,amount,source_type,source_id,description)
-         VALUES($1,'opening_balance','credit','${balance}','season_transfer',$2,$3)`,
-        [next.id,id,'Opening balance carried forward from season ' + current.name]
-      );
-    }
-    await client.query("UPDATE seasons SET status='closed',closed_at=now() WHERE id=$1", [id]);
-    await client.query(
-      `INSERT INTO audit_logs(admin_id,action,entity_type,entity_id,details)
-       VALUES($1,'season_closed_and_carried_forward','season',$2,$3::jsonb)`,
-      [req.adminId,String(id),JSON.stringify({ next_season_id: next.id, carry_forward_amount: balance })]
-    );
-    return { closed_season_id: id, next_season: next, carried_forward_amount: balance };
-  });
-  res.status(201).json(result);
-}));
 
 module.exports = router;

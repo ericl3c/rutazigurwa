@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, Users, Dices, ListChecks, ScrollText, LogOut, Menu, UserRoundCog } from 'lucide-react';
+import { LayoutDashboard, Users, Dices, ListChecks, ScrollText, LogOut, Menu, UserRoundCog, Wallet } from 'lucide-react';
 import { api, clearAuthToken } from '../api';
 import { Spinner } from '../components';
 
@@ -22,6 +22,7 @@ export default function AdminLayout() {
           <L to="/admin/results" icon={ListChecks}>Results</L>
           <L to="/admin/audit" icon={ScrollText}>Audit log</L>
           <L to="/admin/account" icon={UserRoundCog}>Account</L>
+          <L to="/admin/financial-users" icon={Wallet}>Financial Staff</L>
         </nav>
         <button className="btn link light" onClick={logout}><LogOut size={16} /> Log out</button>
       </aside>

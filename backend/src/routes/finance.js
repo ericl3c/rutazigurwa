@@ -75,7 +75,7 @@ const applyMemberCredits = async (client, seasonId) => {
     `SELECT sc.id AS contribution_id, sc.member_id, sc.required_amount
      FROM season_contributions sc
      JOIN member_contribution_credit_balances b ON b.member_id=sc.member_id AND b.available_amount > 0
-     WHERE sc.season_id=$1 AND sc.credit_applied=0
+     WHERE sc.season_id=$1 AND sc.credit_applied < sc.required_amount
      ORDER BY sc.member_id
      FOR UPDATE OF sc`,
     [seasonId]
@@ -87,13 +87,14 @@ const applyMemberCredits = async (client, seasonId) => {
       [row.member_id]
     )).rows[0];
     const available = Number(balance?.available_amount || 0);
-    const amount = Math.min(available, Number(row.required_amount));
+    const alreadyApplied = Number((await client.query('SELECT credit_applied FROM season_contributions WHERE id=$1', [row.contribution_id])).rows[0].credit_applied || 0);
+    const amount = Math.min(available, Number(row.required_amount) - alreadyApplied);
     if (amount <= 0) continue;
     await client.query(
       'UPDATE member_contribution_credit_balances SET available_amount=available_amount-$1,updated_at=now() WHERE member_id=$2',
       [amount, row.member_id]
     );
-    await client.query('UPDATE season_contributions SET credit_applied=$1 WHERE id=$2', [amount, row.contribution_id]);
+    await client.query('UPDATE season_contributions SET credit_applied=credit_applied+$1 WHERE id=$2', [amount, row.contribution_id]);
     await client.query(
       `INSERT INTO member_contribution_credit_history(member_id,source_season_id,target_season_id,entry_type,amount,description)
        VALUES($1,NULL,$2,'applied',$3,'Member contribution credit applied to a new season')`,

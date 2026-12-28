@@ -96,17 +96,17 @@ describe('drawing', () => {
     const r = await pool.query('SELECT count(*)::int n, count(DISTINCT assigned_member_id)::int u FROM draws');
     expect(r.rows[0]).toEqual({ n: 6, u: 6 });
   });
-  test('20 men can each draw once when Admin selects at least 7 of 13 women for a second match', async () => {
+  test('20 men can each draw once with seven automatically selected repeat targets among 13 women', async () => {
     await reset(20, 13);
-    await pool.query(`
-      INSERT INTO repeat_match_permissions (member_id, round_number)
-      SELECT id, 1 FROM (
-        SELECT id, row_number() OVER (ORDER BY id) AS position
-        FROM family_members WHERE gender='female'
-      ) women
-      WHERE position <= 7
-    `);
-    await setStatus('open');
+    const admin = await adminAgent();
+    const started = await admin.patch('/api/admin/settings').set(H).send({ action: 'start' });
+    expect(started.status).toBe(200);
+    expect((await pool.query(`
+      SELECT count(*)::int AS count, min(m.gender) AS gender
+      FROM repeat_match_permissions p
+      JOIN family_members m ON m.id=p.member_id
+      WHERE p.round_number=1
+    `)).rows[0]).toEqual({ count: 7, gender: 'female' });
     const maleIds = (await pool.query(
       "SELECT id FROM family_members WHERE gender='male' ORDER BY id"
     )).rows.map((row) => row.id);
@@ -130,22 +130,29 @@ describe('drawing', () => {
       FROM (SELECT participant_id FROM draws WHERE round_number=1 GROUP BY participant_id HAVING count(*) > 1) x
     `)).rows[0].invalid).toBe(0);
   });
-  test('Admin-selected target can be drawn twice but not a third time', async () => {
+  test('automatic repeat targets are selected once first and may then be drawn a second time', async () => {
     await reset(4, 2);
-    await pool.query('INSERT INTO repeat_match_permissions (member_id, round_number) VALUES (2, 1)');
-    await setStatus('open');
+    const admin = await adminAgent();
+    const started = await admin.patch('/api/admin/settings').set(H).send({ action: 'start' });
+    expect(started.status).toBe(200);
     const randomSpy = jest.spyOn(crypto, 'randomInt').mockReturnValue(0);
     try {
-      const first = await performDraw(1);
-      const second = await performDraw(3);
-      const third = await performDraw(5);
-      expect(first.assignedName).toBe('Woman 0');
-      expect(second.assignedName).toBe('Woman 0');
-      expect(third.assignedName).toBe('Woman 1');
-      await expect(performDraw(6)).rejects.toMatchObject({ code: 'NO_CANDIDATES' });
+      for (const id of [1, 3, 5, 6]) await performDraw(id);
+      const counts = (await pool.query(`
+        SELECT m.full_name, count(d.id)::int AS assigned_count
+        FROM family_members m
+        LEFT JOIN draws d ON d.assigned_member_id=m.id AND d.round_number=1
+        WHERE m.gender='female'
+        GROUP BY m.id
+        ORDER BY m.id
+      `)).rows;
+      expect(counts).toEqual([
+        { full_name: 'Woman 0', assigned_count: 2 },
+        { full_name: 'Woman 1', assigned_count: 2 }
+      ]);
       expect((await pool.query(
-        'SELECT count(*)::int c FROM draws WHERE assigned_member_id=2 AND round_number=1'
-      )).rows[0].c).toBe(2);
+        'SELECT count(*)::int c FROM draws WHERE round_number=1'
+      )).rows[0].c).toBe(4);
     } finally {
       randomSpy.mockRestore();
     }
@@ -215,15 +222,19 @@ describe('administrator', () => {
     await expect(pool.query(`INSERT INTO family_members (member_code, full_name, gender) VALUES ('FAM-001','Dup','male')`)).rejects.toThrow(/unique/);
     expect((await a.post('/api/admin/members').set(H).send({ full_name: '', gender: 'x' })).status).toBe(400);
   });
-  test('unequal groups require enough Admin-selected repeat targets', async () => {
+  test('unequal groups automatically receive random repeat targets when the lottery starts', async () => {
     await reset(3, 2); const a = await adminAgent();
-    const blocked = await a.patch('/api/admin/settings').set(H).send({ action: 'start' });
-    expect(blocked.status).toBe(409); expect(blocked.body.error.code).toBe('REPEAT_TARGET_REQUIRED');
-    const wrongGender = await a.put('/api/admin/repeat-match/permissions').set(H).send({ member_ids: [1] });
-    expect(wrongGender.status).toBe(400);
-    expect(wrongGender.body.error.code).toBe('REPEAT_TARGET_GENDER');
-    await a.put('/api/admin/repeat-match/permissions').set(H).send({ member_ids: [4] });
-    expect((await a.patch('/api/admin/settings').set(H).send({ action: 'start' })).body.status).toBe('open');
+    const started = await a.patch('/api/admin/settings').set(H).send({ action: 'start' });
+    expect(started.status).toBe(200);
+    expect(started.body.status).toBe('open');
+    const targets = (await pool.query(`
+      SELECT m.gender, count(*)::int AS count
+      FROM repeat_match_permissions p
+      JOIN family_members m ON m.id=p.member_id
+      WHERE p.round_number=1
+      GROUP BY m.gender
+    `)).rows;
+    expect(targets).toEqual([{ gender: 'female', count: 1 }]);
     expect((await a.get('/api/admin/settings')).body.counts_match).toBe(false);
   });
   test('lottery lifecycle, dashboard, results, CSV and audit log', async () => {

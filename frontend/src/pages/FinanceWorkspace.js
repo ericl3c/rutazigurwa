@@ -27,6 +27,7 @@ export default function FinanceWorkspace() {
   const [editingExpense, setEditingExpense] = useState(null);
   const [payingExpense, setPayingExpense] = useState(null);
   const [charge, setCharge] = useState('0');
+  const [expenseReference, setExpenseReference] = useState('');
   const [rejectReasons, setRejectReasons] = useState({});
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -139,8 +140,8 @@ export default function FinanceWorkspace() {
     e.preventDefault();
     if (!payingExpense) return;
     await submit(async () => {
-      await api.post('/finance/expenses/' + payingExpense.id + '/pay', { transaction_charge: charge, transaction_reference: payingExpense.transaction_reference || null });
-      setPayingExpense(null); setCharge('0');
+      await api.post('/finance/expenses/' + payingExpense.id + '/pay', { transaction_charge: charge, transaction_reference: expenseReference || null });
+      setPayingExpense(null); setCharge('0'); setExpenseReference('');
     }, 'Expense payment recorded. Expense and transaction charge were deducted from the season balance.');
   }
   async function approveExpense(id) {
@@ -192,7 +193,7 @@ export default function FinanceWorkspace() {
             <input type="number" min="0" step="0.01" placeholder="Contribution per member" value={seasonForm.contribution_amount} onChange={(e) => setSeasonForm({ ...seasonForm, contribution_amount: e.target.value })} required />
           </div><button className="btn primary" disabled={busy}>Create and activate season</button>
         </form>}
-        <div className="card"><h2>Member contributions</h2><div className="filters"><input placeholder="Search name, phone or member ID" value={query} onChange={(e) => setQuery(e.target.value)} /><button className="btn" onClick={() => api.get('/finance/contributions?season_id=' + seasonId + '&q=' + encodeURIComponent(query)).then((r) => setContributions(r.data)).catch((e) => setError(e.message))}>Search</button></div>
+        <div className="card"><h2>Member contributions</h2><div className="filters"><input placeholder="Search name, phone or member ID" value={query} onChange={(e) => setQuery(e.target.value)} /><button className="btn" onClick={() => api.get('/finance/contributions?season_id=' + seasonId + '&q=' + encodeURIComponent(query)).then((r) => setContributions(r.data)).catch((e) => setError(e.message))}>Search</button>{canRecord && <button className="btn" onClick={() => submit(() => api.post('/finance/seasons/' + seasonId + '/sync-members', {}), 'New active members added to this season.')}>Sync new members</button>}</div>
           <div className="table-wrap"><table><thead><tr><th>Member</th><th>Phone</th><th>Required</th><th>Paid</th><th>Remaining</th><th>Status</th>{canRecord && <th>Action</th>}</tr></thead><tbody>
             {contributions.map((c) => <tr key={c.contribution_id}><td>{c.full_name}<small>{c.member_code}</small></td><td>{c.phone_number || '-'}</td><td>{money(c.required_amount)}</td><td>{money(c.amount_paid)}</td><td>{money(c.remaining)}</td><td><span className={`pill ${c.payment_status === 'paid' ? 'ok' : 'off'}`}>{c.payment_status}</span></td>{canRecord && <td><button className="btn" disabled={Number(c.remaining) <= 0 || activeSeason?.status !== 'active'} onClick={() => { setSelectedContribution(c); setPayment({ ...payment, amount: String(c.remaining) }); }}>Record payment</button></td>}</tr>)}
           </tbody></table></div>
@@ -247,6 +248,7 @@ export default function FinanceWorkspace() {
         </div><p className="muted">Changing an expense sends it back for approval. Paid expenses cannot be edited.</p><button className="btn primary" disabled={busy}>Save and resubmit</button><button type="button" className="btn" onClick={() => setEditingExpense(null)}>Cancel</button></form>}
         {payingExpense && <form className="card" onSubmit={payExpense}><h2>Record expense payment</h2><p>{payingExpense.title} · Expense {money(payingExpense.expense_amount)} RWF</p>
           <label>Transaction charge paid (RWF)</label><input type="number" min="0" step="0.01" value={charge} onChange={(e) => setCharge(e.target.value)} required />
+          <label>Payment transaction reference (optional)</label><input value={expenseReference} onChange={(e) => setExpenseReference(e.target.value)} placeholder="MoMo / bank reference" />
           <p className="muted">Total balance deduction: {money(Number(payingExpense.expense_amount) + Number(charge))} RWF. Enter the actual MoMo or bank charge; use 0 for cash or no-fee payments.</p>
           <button className="btn primary" disabled={busy}>Confirm payment and deduct balance</button><button type="button" className="btn" onClick={() => setPayingExpense(null)}>Cancel</button>
         </form>}

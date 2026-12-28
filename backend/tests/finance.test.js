@@ -106,6 +106,49 @@ describe('financial management', () => {
     expect(nextLedger.rows[0].transaction_type).toBe('opening_balance');
   });
 
+  test('credits an overpayment to the current balance and applies the excess next season without double counting', async () => {
+    const adminToken = await admin();
+    await createStaff(adminToken, 'cashier', 'financialist');
+    const cashier = finance(await financeLogin('cashier'));
+
+    const season = await cashier.post('/finance/seasons', {
+      name: 'Overpayment Season 2026', start_date: '2026-01-01', end_date: '2026-12-31', contribution_amount: 10000
+    });
+    expect(season.status).toBe(201);
+    await cashier.patch(`/finance/seasons/${season.body.id}/activate`, {});
+    const contributions = await cashier.get(`/finance/contributions?season_id=${season.body.id}`);
+    const payment = await cashier.post('/finance/payments', {
+      contribution_id: contributions.body.data[0].contribution_id,
+      amount: 15000, payment_method: 'momo', transaction_reference: 'MOMO-OVER-001'
+    });
+    expect(payment.status).toBe(201);
+    expect(Number(payment.body.credited_amount)).toBe(15000);
+    expect(Number(payment.body.overpayment_credit)).toBe(5000);
+
+    const currentDashboard = await cashier.get(`/finance/dashboard?season_id=${season.body.id}`);
+    expect(Number(currentDashboard.body.contributions)).toBe(15000);
+    expect(Number(currentDashboard.body.available_balance)).toBe(15000);
+
+    const closed = await request(app).post(`/api/admin/finance/seasons/${season.body.id}/close`).set(H)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        next_name: 'Overpayment Season 2027', next_start_date: '2027-01-01',
+        next_end_date: '2027-12-31', next_contribution_amount: 12000
+      });
+    expect(closed.status).toBe(201);
+    const nextId = closed.body.next_season.id;
+    const nextContributions = await cashier.get(`/finance/contributions?season_id=${nextId}`);
+    expect(Number(nextContributions.body.data[0].credit_applied)).toBe(5000);
+    expect(Number(nextContributions.body.data[0].remaining)).toBe(7000);
+    expect(Number(nextContributions.body.data[0].credit_available)).toBe(0);
+
+    const nextDashboard = await cashier.get(`/finance/dashboard?season_id=${nextId}`);
+    expect(Number(nextDashboard.body.available_balance)).toBe(15000);
+    const nextLedger = await pool.query('SELECT transaction_type,amount FROM financial_ledger WHERE season_id=$1', [nextId]);
+    expect(nextLedger.rows).toHaveLength(1);
+    expect(nextLedger.rows[0].transaction_type).toBe('opening_balance');
+  });
+
   test('separates Financialist, Expense Approver and Auditor permissions', async () => {
     const adminToken = await admin();
     await createStaff(adminToken, 'cashier', 'financialist');

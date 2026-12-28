@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 
-export function downloadReportPdf({ title, subtitle, filename, columns, rows }) {
+export function downloadReportPdf({ title, subtitle, filename, columns, rows, footerLabel = 'Confidential · Administrator report' }) {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
 
@@ -23,7 +23,7 @@ export function downloadReportPdf({ title, subtitle, filename, columns, rows }) 
       doc.setTextColor(255, 255, 255);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(16);
-      doc.text('RUTAZIGURWA MEMBERS', 12, 11);
+      doc.text('RUTAZIGURWA MIS', 12, 11);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9);
       doc.text(title, 12, 19);
@@ -36,7 +36,7 @@ export function downloadReportPdf({ title, subtitle, filename, columns, rows }) 
       doc.line(12, pageHeight - 12, pageWidth - 12, pageHeight - 12);
       doc.setTextColor(91, 101, 120);
       doc.setFontSize(8);
-      doc.text('Confidential · Administrator report', 12, pageHeight - 7);
+      doc.text(footerLabel, 12, pageHeight - 7);
       doc.text(`Page ${pageNumber}`, pageWidth - 12, pageHeight - 7, { align: 'right' });
     },
   });

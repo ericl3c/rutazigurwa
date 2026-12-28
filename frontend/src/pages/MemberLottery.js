@@ -55,7 +55,7 @@ export default function MemberLottery() {
         <h1>Welcome, {me.name}!</h1>
         <p className="muted">Member ID: <strong>{me.member_code}</strong> &nbsp; Round: <strong>{me.lottery_round || 1}</strong></p>
 
-        <p>Welcome to RUTAZIGURWA Members. Are you ready to discover your assigned family member?</p>
+        <p>Welcome to RUTAZIGURWA MIS. Are you ready to discover your assigned family member?</p>
         <section className="tombora-section" aria-busy={drawing}>
           <div className="wheel-stage" aria-label="TOMBORA roulette wheel">
             <div className="wheel-pointer" aria-hidden="true" />

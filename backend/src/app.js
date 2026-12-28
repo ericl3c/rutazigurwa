@@ -33,6 +33,12 @@ if (
 // Allowed frontend origins.
 const allowedOrigins = [
   process.env.FRONTEND_URL,
+
+  // Local development.
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+
+  // Production frontends.
   "https://rutazigurwa-jyry.vercel.app",
   "https://ericl3c-rutazigurwa.vercel.app",
   "https://rutazigurwa-5cpx.vercel.app",
@@ -78,7 +84,8 @@ app.use(
   "/api",
   requireCustomHeader,
   require("./routes/member"),
-  require("./routes/admin")
+  require("./routes/admin"),
+  require("./routes/finance")
 );
 
 // Handle unknown routes.

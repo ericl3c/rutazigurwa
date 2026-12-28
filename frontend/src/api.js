@@ -8,19 +8,27 @@ const HEADERS = {
   "X-Requested-With": "family-lottery",
 };
 
+const AUTH_MESSAGES = {
+  admin: "Administrator login required. Please log in again.",
+  member: "Member login required. Please log in again.",
+  finance: "Financial staff login required. Please log in again.",
+};
+
 const TOKEN_KEYS = {
   admin: "rutazigurwa.adminToken",
   member: "rutazigurwa.memberToken",
+  finance: "rutazigurwa.financeToken",
 };
 
 function authScope(path) {
   if (path.startsWith("/admin/")) return "admin";
+  if (path.startsWith("/finance/")) return "finance";
   if (path.startsWith("/member/") || path === "/lottery/draw") return "member";
   return null;
 }
 
 function isPublicAuthPath(path) {
-  return ["/admin/login", "/member/login", "/member/register"].includes(path);
+  return ["/admin/login", "/member/login", "/member/register", "/finance/login"].includes(path);
 }
 
 export function clearAuthToken(scope) {
@@ -78,7 +86,7 @@ async function request(method, path, body) {
       data.error?.message ||
         data.message ||
         (res.status === 401
-          ? "Administrator login required. Please log in again."
+          ? (AUTH_MESSAGES[scope] || AUTH_MESSAGES.admin)
           : "Something went wrong. Please try again.")
     );
   }
@@ -93,6 +101,11 @@ async function request(method, path, body) {
     clearAuthToken("admin");
   } else if (path === "/member/logout") {
     clearAuthToken("member");
+  } else if (path === "/finance/login") {
+    if (typeof data.access_token !== "string" || !data.access_token) {
+      throw new ApiError(500, "AUTH_TOKEN_MISSING", "The server did not return an authentication token.");
+    }
+    window.sessionStorage.setItem(TOKEN_KEYS.finance, data.access_token);
   }
 
   return data;

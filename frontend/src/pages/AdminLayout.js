@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, Users, Dices, ListChecks, ScrollText, LogOut, Menu, UserRoundCog } from 'lucide-react';
+import { LayoutDashboard, Users, Dices, ListChecks, ScrollText, LogOut, Menu, UserRoundCog, Wallet, FileText } from 'lucide-react';
 import { api, clearAuthToken } from '../api';
 import { Spinner } from '../components';
 
@@ -12,9 +12,9 @@ export default function AdminLayout() {
   const L = ({ to, icon: I, children, end }) => <NavLink to={to} end={end} onClick={() => setOpen(false)}><I size={18} />{children}</NavLink>;
   return (
     <div className="admin">
-      <header className="topbar"><button className="icon-btn" onClick={() => setOpen(!open)} aria-label="Menu"><Menu /></button><strong>RUTAZIGURWA Members Admin</strong></header>
+      <header className="topbar"><button className="icon-btn" onClick={() => setOpen(!open)} aria-label="Menu"><Menu /></button><strong>RUTAZIGURWA MIS Admin</strong></header>
       <aside className={`sidebar ${open ? 'open' : ''}`}>
-        <h2>RUTAZIGURWA Members</h2>
+        <h2>RUTAZIGURWA MIS</h2>
         <nav>
           <L to="/admin" icon={LayoutDashboard} end>Dashboard</L>
           <L to="/admin/members" icon={Users}>Members</L>
@@ -22,6 +22,10 @@ export default function AdminLayout() {
           <L to="/admin/results" icon={ListChecks}>Results</L>
           <L to="/admin/audit" icon={ScrollText}>Audit log</L>
           <L to="/admin/account" icon={UserRoundCog}>Account</L>
+          <L to="/admin/financial-users" icon={Wallet}>Financial Staff</L>
+          <L to="/admin/financial-reports" icon={FileText}>Financial Reports</L>
+          <L to="/admin/financial-audit" icon={ScrollText}>Financial Audit History</L>
+          <L to="/admin/expense-approvals" icon={Wallet}>Expense Approvals</L>
         </nav>
         <button className="btn link light" onClick={logout}><LogOut size={16} /> Log out</button>
       </aside>

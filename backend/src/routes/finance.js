@@ -81,6 +81,78 @@ router.get('/admin/financial-audit-logs', requireAdmin, wrap(async (req, res) =>
   res.json({ data: r.rows });
 }));
 
+// Admin can review, approve, or reject submitted expenses.
+router.get('/admin/finance/expenses', requireAdmin, wrap(async (req, res) => {
+  const seasonId = req.query.season_id ? Number(req.query.season_id) : null;
+  const r = await pool.query(`
+    SELECT e.*, c.name AS category_name, fu.username AS recorded_by_name,
+      COALESCE(fa.username, aa.username) AS approved_by_name,
+      CASE WHEN e.approved_by_admin_id IS NOT NULL THEN 'admin' ELSE 'expense_approver' END AS approver_role
+    FROM expenses e
+    LEFT JOIN expense_categories c ON c.id=e.category_id
+    LEFT JOIN financial_users fu ON fu.id=e.recorded_by
+    LEFT JOIN financial_users fa ON fa.id=e.approved_by
+    LEFT JOIN admins aa ON aa.id=e.approved_by_admin_id
+    WHERE ($1::int IS NULL OR e.season_id=$1)
+    ORDER BY e.created_at DESC LIMIT 500
+  `, [seasonId]);
+  res.json({ data: r.rows });
+}));
+router.patch('/admin/finance/expenses/:id/approve', requireAdmin, wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  const result = await withClient(async (client) => {
+    const expense = (await client.query('SELECT * FROM expenses WHERE id=$1 FOR UPDATE', [id])).rows[0];
+    if (!expense) throw new AppError(404, 'NOT_FOUND', 'Expense not found.');
+    const season = (await client.query('SELECT status FROM seasons WHERE id=$1', [expense.season_id])).rows[0];
+    if (!season || season.status !== 'active') throw new AppError(409, 'SEASON_NOT_ACTIVE', 'Expenses in a closed season cannot be approved.');
+    if (expense.status !== 'pending_approval') throw new AppError(409, 'INVALID_STATUS', 'Only pending expenses can be approved.');
+    const admin = (await client.query('SELECT username FROM admins WHERE id=$1', [req.adminId])).rows[0];
+    const updated = (await client.query(
+      "UPDATE expenses SET status='approved',approved_by=NULL,approved_by_admin_id=$1,approved_at=now(),rejection_reason=NULL WHERE id=$2 RETURNING *",
+      [req.adminId, id]
+    )).rows[0];
+    await client.query(
+      `INSERT INTO financial_audit_logs(actor_role,action,entity_type,entity_id,details)
+       VALUES('admin','expense_approved','expense',$1,$2::jsonb)`,
+      [String(id), JSON.stringify({ admin_id: req.adminId, approver_name: admin?.username || 'Admin', expense_amount: expense.expense_amount })]
+    );
+    await client.query(
+      `INSERT INTO audit_logs(admin_id,action,entity_type,entity_id,details)
+       VALUES($1,'expense_approved','expense',$2,$3::jsonb)`,
+      [req.adminId, String(id), JSON.stringify({ approver_name: admin?.username || 'Admin', expense_amount: expense.expense_amount })]
+    );
+    return { ...updated, approved_by_name: admin?.username || 'Admin', approver_role: 'admin' };
+  });
+  res.json(result);
+}));
+router.patch('/admin/finance/expenses/:id/reject', requireAdmin, wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  const reason = String(req.body?.reason || '').trim();
+  if (!reason || reason.length > 1000) throw new AppError(400, 'VALIDATION', 'A rejection reason is required.');
+  const result = await withClient(async (client) => {
+    const expense = (await client.query('SELECT * FROM expenses WHERE id=$1 FOR UPDATE', [id])).rows[0];
+    if (!expense) throw new AppError(404, 'NOT_FOUND', 'Expense not found.');
+    if (expense.status !== 'pending_approval') throw new AppError(409, 'INVALID_STATUS', 'Only pending expenses can be rejected.');
+    const admin = (await client.query('SELECT username FROM admins WHERE id=$1', [req.adminId])).rows[0];
+    const updated = (await client.query(
+      "UPDATE expenses SET status='rejected',rejection_reason=$1 WHERE id=$2 RETURNING *",
+      [reason, id]
+    )).rows[0];
+    await client.query(
+      `INSERT INTO financial_audit_logs(actor_role,action,entity_type,entity_id,details)
+       VALUES('admin','expense_rejected','expense',$1,$2::jsonb)`,
+      [String(id), JSON.stringify({ admin_id: req.adminId, approver_name: admin?.username || 'Admin', reason })]
+    );
+    await client.query(
+      `INSERT INTO audit_logs(admin_id,action,entity_type,entity_id,details)
+       VALUES($1,'expense_rejected','expense',$2,$3::jsonb)`,
+      [req.adminId, String(id), JSON.stringify({ approver_name: admin?.username || 'Admin', reason })]
+    );
+    return updated;
+  });
+  res.json({ ...result, rejected_by_name: (await pool.query('SELECT username FROM admins WHERE id=$1', [req.adminId])).rows[0]?.username || 'Admin' });
+}));
+
 // Admin creates and manages financial staff accounts.
 router.post('/admin/financial-users', requireAdmin, wrap(async (req, res) => {
   const { username, password, role } = req.body || {};
@@ -393,9 +465,11 @@ router.post('/finance/donations', allow('financialist'), wrap(async (req, res) =
 router.get('/finance/expenses', wrap(async (req, res) => {
   const seasonId = req.query.season_id ? Number(req.query.season_id) : null;
   const r = await pool.query(`
-    SELECT e.*, c.name AS category_name, u.username AS recorded_by_name, a.username AS approved_by_name
+    SELECT e.*, c.name AS category_name, u.username AS recorded_by_name, COALESCE(a.username, aa.username) AS approved_by_name,
+      CASE WHEN e.approved_by_admin_id IS NOT NULL THEN 'admin' ELSE 'expense_approver' END AS approver_role
     FROM expenses e LEFT JOIN expense_categories c ON c.id=e.category_id
     LEFT JOIN financial_users u ON u.id=e.recorded_by LEFT JOIN financial_users a ON a.id=e.approved_by
+    LEFT JOIN admins aa ON aa.id=e.approved_by_admin_id
     WHERE ($1::int IS NULL OR e.season_id=$1)
     ORDER BY e.created_at DESC LIMIT 300
   `, [seasonId]);

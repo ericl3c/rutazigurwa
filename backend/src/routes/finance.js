@@ -90,6 +90,11 @@ router.post('/admin/financial-users', requireAdmin, wrap(async (req, res) => {
        VALUES($1,'financial_user_created','financial_user',$2,$3::jsonb)`,
       [req.adminId, String(r.rows[0].id), JSON.stringify({ username: name, role })]
     );
+    await pool.query(
+      `INSERT INTO financial_audit_logs(actor_role,action,entity_type,entity_id,details)
+       VALUES('admin','financial_user_created','financial_user',$1,$2::jsonb)`,
+      [String(r.rows[0].id), JSON.stringify({ username: name, role, admin_id: req.adminId })]
+    );
     res.status(201).json(r.rows[0]);
   } catch (e) {
     if (e.code === '23505') throw new AppError(409, 'USERNAME_TAKEN', 'That financial staff username already exists.');
@@ -107,6 +112,11 @@ router.patch('/admin/financial-users/:id/status', requireAdmin, wrap(async (req,
   if (!r.rows[0]) throw new AppError(404, 'NOT_FOUND', 'Financial staff user not found.');
   await pool.query(`INSERT INTO audit_logs(admin_id,action,entity_type,entity_id,details) VALUES($1,'financial_user_status_changed','financial_user',$2,$3::jsonb)`,
     [req.adminId, String(id), JSON.stringify({ is_active: req.body.is_active })]);
+  await pool.query(
+    `INSERT INTO financial_audit_logs(actor_role,action,entity_type,entity_id,details)
+     VALUES('admin','financial_user_status_changed','financial_user',$1,$2::jsonb)`,
+    [String(id), JSON.stringify({ is_active: req.body.is_active, admin_id: req.adminId })]
+  );
   res.json(r.rows[0]);
 }));
 
@@ -174,6 +184,11 @@ router.post('/admin/finance/seasons/:id/close', requireAdmin, wrap(async (req, r
       `INSERT INTO audit_logs(admin_id,action,entity_type,entity_id,details)
        VALUES($1,'season_closed_and_carried_forward','season',$2,$3::jsonb)`,
       [req.adminId,String(id),JSON.stringify({ next_season_id: next.id, carry_forward_amount: balance })]
+    );
+    await client.query(
+      `INSERT INTO financial_audit_logs(actor_role,action,entity_type,entity_id,details)
+       VALUES('admin','season_closed_and_carried_forward','season',$1,$2::jsonb)`,
+      [String(id), JSON.stringify({ next_season_id: next.id, carry_forward_amount: balance, admin_id: req.adminId })]
     );
     return { closed_season_id: id, next_season: next, carried_forward_amount: balance };
   });

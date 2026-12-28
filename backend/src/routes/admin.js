@@ -175,7 +175,7 @@ router.patch('/admin/account', wrap(async (req, res) => {
 
 // ADMIN DASHBOARD
 router.get('/admin/dashboard', wrap(async (req, res) => {
-  const r = await pool.query(`
+  const dashboardQuery = `
     SELECT
       (SELECT count(*) FROM family_members)::int AS total_members,
       (SELECT count(*) FROM family_members
@@ -212,7 +212,14 @@ router.get('/admin/dashboard', wrap(async (req, res) => {
         (SELECT round_number FROM lottery_settings WHERE id = 1),
         1
       ) AS round_number
-  `);
+  `;
+  let r;
+  try {
+    r = await pool.query(dashboardQuery);
+  } catch (error) {
+    if (!['ECONNRESET', 'ECONNREFUSED', 'EPIPE'].includes(error.code)) throw error;
+    r = await pool.query(dashboardQuery);
+  }
 
   // Get family members in ascending order
   const members = await pool.query(`

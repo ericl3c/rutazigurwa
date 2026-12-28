@@ -129,6 +129,41 @@ router.get('/admin/finance/seasons', requireAdmin, wrap(async (req, res) => {
   res.json({ data: r.rows });
 }));
 
+router.get('/admin/finance/reports/:seasonId', requireAdmin, wrap(async (req, res) => {
+  const seasonId = Number(req.params.seasonId);
+  if (!Number.isSafeInteger(seasonId) || seasonId < 1) throw new AppError(400, 'VALIDATION', 'Choose a valid season.');
+  const season = (await pool.query('SELECT id,name,start_date,end_date,status,opening_balance FROM seasons WHERE id=$1', [seasonId])).rows[0];
+  if (!season) throw new AppError(404, 'SEASON_NOT_FOUND', 'Season not found.');
+  const [summaryResult, contributionsResult, donationsResult, expensesResult, ledgerResult] = await Promise.all([
+    pool.query(`SELECT s.id AS season_id,s.name AS season_name,s.status,s.opening_balance,
+      (s.opening_balance + COALESCE(SUM(l.amount) FILTER (WHERE l.direction='credit' AND l.transaction_type <> 'opening_balance'),0)
+       - COALESCE(SUM(l.amount) FILTER (WHERE l.direction='debit'),0))::numeric(14,2) AS available_balance,
+      COALESCE(SUM(l.amount) FILTER (WHERE l.direction='credit' AND l.transaction_type='contribution'),0)::numeric(14,2) AS contributions,
+      COALESCE(SUM(l.amount) FILTER (WHERE l.direction='credit' AND l.transaction_type='donation'),0)::numeric(14,2) AS donations,
+      COALESCE(SUM(l.amount) FILTER (WHERE l.direction='debit' AND l.transaction_type='expense'),0)::numeric(14,2) AS expenses,
+      COALESCE(SUM(l.amount) FILTER (WHERE l.direction='debit' AND l.transaction_type='transaction_charge'),0)::numeric(14,2) AS transaction_charges,
+      (SELECT COUNT(*)::int FROM expenses e WHERE e.season_id=s.id AND e.status='pending_approval') AS pending_expenses,
+      (SELECT COUNT(*)::int FROM season_contributions sc WHERE sc.season_id=s.id AND
+        COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.contribution_id=sc.id AND p.status='confirmed'),0)+sc.credit_applied<sc.required_amount) AS members_with_balance
+      FROM seasons s LEFT JOIN financial_ledger l ON l.season_id=s.id WHERE s.id=$1 GROUP BY s.id`, [seasonId]),
+    pool.query(`SELECT sc.id AS contribution_id,sc.required_amount,sc.credit_applied,m.id AS member_id,m.member_code,m.full_name,m.phone_number,
+      COALESCE(SUM(p.amount) FILTER (WHERE p.status='confirmed'),0)::numeric(14,2) AS amount_paid,
+      GREATEST(sc.required_amount-sc.credit_applied-COALESCE(SUM(p.amount) FILTER (WHERE p.status='confirmed'),0),0)::numeric(14,2) AS remaining,
+      CASE WHEN sc.credit_applied+COALESCE(SUM(p.amount) FILTER (WHERE p.status='confirmed'),0)>=sc.required_amount THEN 'paid'
+           WHEN sc.credit_applied+COALESCE(SUM(p.amount) FILTER (WHERE p.status='confirmed'),0)>0 THEN 'partially_paid' ELSE 'unpaid' END AS payment_status
+      FROM season_contributions sc JOIN family_members m ON m.id=sc.member_id LEFT JOIN payments p ON p.contribution_id=sc.id
+      WHERE sc.season_id=$1 GROUP BY sc.id,m.id ORDER BY m.full_name`, [seasonId]),
+    pool.query(`SELECT d.*,dn.full_name AS donor_name,dn.donor_type FROM donations d JOIN donors dn ON dn.id=d.donor_id
+      WHERE d.season_id=$1 ORDER BY d.created_at DESC`, [seasonId]),
+    pool.query(`SELECT e.*,c.name AS category_name,fu.username AS recorded_by_name,COALESCE(fa.username,aa.username) AS approved_by_name
+      FROM expenses e LEFT JOIN expense_categories c ON c.id=e.category_id LEFT JOIN financial_users fu ON fu.id=e.recorded_by
+      LEFT JOIN financial_users fa ON fa.id=e.approved_by LEFT JOIN admins aa ON aa.id=e.approved_by_admin_id
+      WHERE e.season_id=$1 ORDER BY e.created_at DESC`, [seasonId]),
+    pool.query('SELECT * FROM financial_ledger WHERE season_id=$1 ORDER BY created_at DESC,id DESC', [seasonId]),
+  ]);
+  res.json({ season, summary: summaryResult.rows[0], contributions: contributionsResult.rows, donations: donationsResult.rows, expenses: expensesResult.rows, ledger: ledgerResult.rows });
+}));
+
 // Financial audit history is restricted to administrators.
 router.get('/admin/financial-audit-logs', requireAdmin, wrap(async (req, res) => {
   const r = await pool.query(`SELECT l.*, u.username AS actor_username

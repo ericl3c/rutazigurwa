@@ -23,7 +23,7 @@ export function downloadReportPdf({ title, subtitle, filename, columns, rows, fo
       doc.setTextColor(255, 255, 255);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(16);
-      doc.text('RUTAZIGURWA MEMBERS', 12, 11);
+      doc.text('RUTAZIGURWA MIS', 12, 11);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9);
       doc.text(title, 12, 19);

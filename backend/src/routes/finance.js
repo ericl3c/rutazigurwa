@@ -124,7 +124,7 @@ router.post('/finance/login', wrap(async (req, res) => {
 }));
 
 // Closing is an Admin-controlled operation; the next season is created in the same transaction.
-router.post('/finance/seasons/:id/close', requireAdmin, wrap(async (req, res) => {
+router.post('/admin/finance/seasons/:id/close', requireAdmin, wrap(async (req, res) => {
   const id = Number(req.params.id);
   const { next_name, next_start_date, next_end_date, next_contribution_amount } = req.body || {};
   const name = String(next_name || '').trim();

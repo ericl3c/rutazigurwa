@@ -550,22 +550,24 @@ router.get('/finance/expenses', wrap(async (req, res) => {
   res.json({ data: r.rows });
 }));
 router.post('/finance/expenses', allow('financialist'), wrap(async (req, res) => {
-  const { season_id, category_id, title, purpose, expense_amount, payment_method, comment, receipt_url } = req.body || {};
+  const { season_id, category_id, title, purpose, expense_amount, transaction_charge = 0, payment_method, comment, receipt_url } = req.body || {};
   const seasonId = Number(season_id);
   const categoryId = category_id ? Number(category_id) : null;
   const name = String(title || '').trim();
   const reason = String(purpose || '').trim();
   if (!Number.isSafeInteger(seasonId) || seasonId < 1 || !name || name.length > 150 || !reason) throw new AppError(400, 'VALIDATION', 'Season, expense title and purpose are required.');
   const amount = money(expense_amount, 'Expense amount');
+  const estimatedCharge = money(transaction_charge, 'Estimated transaction charge', true);
   const paymentMethod = method(payment_method);
+  if (paymentMethod === 'cash' && Number(estimatedCharge) > 0) throw new AppError(400, 'INVALID_CHARGE', 'Cash expenses cannot have a mobile or bank transaction charge.');
   const created = await withClient(async (client) => {
     const capacity = await lockExpenseCapacity(client, seasonId);
     if (capacity.status !== 'active') throw new AppError(409, 'SEASON_NOT_ACTIVE', 'Expenses can only be submitted for an active season.');
     if (capacity.free < Number(amount)) throw new AppError(409, 'INSUFFICIENT_BALANCE', 'Insufficient balance. Free to reserve: RWF ' + capacity.free.toFixed(2) + '; requested: RWF ' + Number(amount).toFixed(2) + '.');
     const inserted = (await client.query(
-      `INSERT INTO expenses(season_id,category_id,title,purpose,expense_amount,payment_method,comment,receipt_url,recorded_by)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-      [seasonId, categoryId, name, reason, amount, paymentMethod, comment || null, receipt_url || null, req.financeUser.id]
+      `INSERT INTO expenses(season_id,category_id,title,purpose,expense_amount,transaction_charge,payment_method,comment,receipt_url,recorded_by)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+      [seasonId, categoryId, name, reason, amount, estimatedCharge, paymentMethod, comment || null, receipt_url || null, req.financeUser.id]
     )).rows[0];
     await audit(client, financeActor(req), 'expense_submitted', 'expense', inserted.id, { amount, payment_method: paymentMethod });
     return inserted;
@@ -574,7 +576,7 @@ router.post('/finance/expenses', allow('financialist'), wrap(async (req, res) =>
 }));
 router.patch('/finance/expenses/:id', allow('financialist'), wrap(async (req, res) => {
   const id = Number(req.params.id);
-  const { title, purpose, expense_amount, payment_method, category_id, comment, receipt_url } = req.body || {};
+  const { title, purpose, expense_amount, transaction_charge, payment_method, category_id, comment, receipt_url } = req.body || {};
   const result = await withClient(async (client) => {
     const old = (await client.query('SELECT * FROM expenses WHERE id=$1 FOR UPDATE', [id])).rows[0];
     if (!old) throw new AppError(404, 'NOT_FOUND', 'Expense not found.');
@@ -583,14 +585,16 @@ router.patch('/finance/expenses/:id', allow('financialist'), wrap(async (req, re
     if (!['pending_approval','rejected','approved'].includes(old.status)) throw new AppError(409, 'EXPENSE_LOCKED', 'A paid expense cannot be edited. Record a correction through an audited adjustment.');
     const nextAmount = expense_amount == null ? old.expense_amount : money(expense_amount, 'Expense amount');
     if (capacity.free < Number(nextAmount)) throw new AppError(409, 'INSUFFICIENT_BALANCE', 'Insufficient balance. Free to reserve: RWF ' + capacity.free.toFixed(2) + '; requested: RWF ' + Number(nextAmount).toFixed(2) + '.');
+    const nextCharge = transaction_charge == null ? old.transaction_charge : money(transaction_charge, 'Estimated transaction charge', true);
     const nextMethod = payment_method == null ? old.payment_method : method(payment_method);
+    if (nextMethod === 'cash' && Number(nextCharge || 0) > 0) throw new AppError(400, 'INVALID_CHARGE', 'Cash expenses cannot have a mobile or bank transaction charge.');
     const nextTitle = title == null ? old.title : String(title).trim();
     const nextPurpose = purpose == null ? old.purpose : String(purpose).trim();
     const r = await client.query(
-      `UPDATE expenses SET title=$1,purpose=$2,expense_amount=$3,payment_method=$4,category_id=$5,comment=$6,receipt_url=$7,
+      `UPDATE expenses SET title=$1,purpose=$2,expense_amount=$3,transaction_charge=$4,payment_method=$5,category_id=$6,comment=$7,receipt_url=$8,
        status='pending_approval',approved_by=NULL,approved_at=NULL,rejection_reason=NULL
-       WHERE id=$8 RETURNING *`,
-      [nextTitle,nextPurpose,nextAmount,nextMethod,category_id === undefined ? old.category_id : (category_id || null),comment === undefined ? old.comment : comment,receipt_url === undefined ? old.receipt_url : receipt_url,id]
+       WHERE id=$9 RETURNING *`,
+      [nextTitle,nextPurpose,nextAmount,nextCharge,nextMethod,category_id === undefined ? old.category_id : (category_id || null),comment === undefined ? old.comment : comment,receipt_url === undefined ? old.receipt_url : receipt_url,id]
     );
     await audit(client, financeActor(req), 'expense_changed_resubmitted', 'expense', id, { previous_amount: old.expense_amount, new_amount: nextAmount, previous_status: old.status });
     return r.rows[0];

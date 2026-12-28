@@ -57,3 +57,14 @@ label{display:block;font-weight:600;margin:12px 0 4px}input,select{width:100%;pa
 
 .success-message{padding:10px 12px;border-radius:10px;background:#dff5e8;color:var(--ok)}
 
+
+/* Financial management module */
+.finance-user{font-size:.82rem;color:#cfd8f0;margin:4px 0 14px;overflow-wrap:anywhere}
+.season-select{min-width:180px;max-width:260px}
+.season-select label{margin:0 0 4px;font-size:.82rem}
+.finance-stats .stat strong{font-size:clamp(1.15rem,2.4vw,1.7rem);overflow-wrap:anywhere}
+.alert.success{background:#e2f6e9;color:#17643b}
+td small{display:block;color:var(--muted);font-size:.78rem;margin-top:3px}
+.inline-reason{min-width:130px;max-width:170px;padding:8px;margin:4px 0}
+.card .filters{align-items:end}
+@media(max-width:640px){.season-select{width:100%;max-width:none;margin:8px 0}.season-select select{width:100%}.finance-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}

@@ -236,6 +236,12 @@ router.get('/finance/contributions', wrap(async (req, res) => {
   const seasonId = Number(req.query.season_id);
   if (!Number.isSafeInteger(seasonId) || seasonId < 1) throw new AppError(400, 'VALIDATION', 'Choose a season.');
   const q = String(req.query.q || '').trim().slice(0, 100);
+  await pool.query(
+    `INSERT INTO season_contributions(season_id,member_id,required_amount)
+     SELECT $1,id,(SELECT contribution_amount FROM seasons WHERE id=$1)
+     FROM family_members WHERE is_active=true ON CONFLICT (season_id,member_id) DO NOTHING`,
+    [seasonId]
+  );
   const r = await pool.query(`
     SELECT sc.id AS contribution_id, sc.required_amount, m.id AS member_id, m.member_code,
       m.full_name, m.phone_number,

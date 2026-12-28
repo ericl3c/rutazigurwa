@@ -397,6 +397,8 @@ router.patch('/finance/expenses/:id', allow('financialist'), wrap(async (req, re
   const result = await withClient(async (client) => {
     const old = (await client.query('SELECT * FROM expenses WHERE id=$1 FOR UPDATE', [id])).rows[0];
     if (!old) throw new AppError(404, 'NOT_FOUND', 'Expense not found.');
+    const seasonState = (await client.query('SELECT status FROM seasons WHERE id=$1', [old.season_id])).rows[0];
+    if (!seasonState || seasonState.status !== 'active') throw new AppError(409, 'SEASON_NOT_ACTIVE', 'Expenses in a closed season cannot be changed.');
     if (!['pending_approval','rejected','approved'].includes(old.status)) throw new AppError(409, 'EXPENSE_LOCKED', 'A paid expense cannot be edited. Record a correction through an audited adjustment.');
     const nextAmount = expense_amount == null ? old.expense_amount : money(expense_amount, 'Expense amount');
     const nextMethod = payment_method == null ? old.payment_method : method(payment_method);
@@ -418,6 +420,8 @@ router.patch('/finance/expenses/:id/approve', allow('expense_approver'), wrap(as
   const result = await withClient(async (client) => {
     const expense = (await client.query('SELECT * FROM expenses WHERE id=$1 FOR UPDATE', [id])).rows[0];
     if (!expense) throw new AppError(404, 'NOT_FOUND', 'Expense not found.');
+    const seasonState = (await client.query('SELECT status FROM seasons WHERE id=$1', [expense.season_id])).rows[0];
+    if (!seasonState || seasonState.status !== 'active') throw new AppError(409, 'SEASON_NOT_ACTIVE', 'Expenses in a closed season cannot be approved.');
     if (expense.status !== 'pending_approval') throw new AppError(409, 'INVALID_STATUS', 'Only pending expenses can be approved.');
     if (expense.recorded_by === req.financeUser.id) throw new AppError(403, 'SELF_APPROVAL', 'You cannot approve an expense you recorded.');
     const r = await client.query("UPDATE expenses SET status='approved',approved_by=$1,approved_at=now(),rejection_reason=NULL WHERE id=$2 RETURNING *", [req.financeUser.id,id]);
@@ -447,6 +451,8 @@ router.post('/finance/expenses/:id/pay', allow('financialist'), wrap(async (req,
   const result = await withClient(async (client) => {
     const expense = (await client.query('SELECT * FROM expenses WHERE id=$1 FOR UPDATE', [id])).rows[0];
     if (!expense) throw new AppError(404, 'NOT_FOUND', 'Expense not found.');
+    const seasonState = (await client.query('SELECT status FROM seasons WHERE id=$1', [expense.season_id])).rows[0];
+    if (!seasonState || seasonState.status !== 'active') throw new AppError(409, 'SEASON_NOT_ACTIVE', 'Expenses in a closed season cannot be paid.');
     if (expense.status !== 'approved') throw new AppError(409, 'INVALID_STATUS', 'Only approved expenses can be paid.');
     if (expense.payment_method === 'cash' && Number(charge) > 0) throw new AppError(400, 'INVALID_CHARGE', 'Cash expenses cannot have a mobile or bank transaction charge.');
     const r = (await client.query(

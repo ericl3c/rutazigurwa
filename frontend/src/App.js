@@ -11,6 +11,10 @@ import LotteryControl from './pages/LotteryControl';
 import Results from './pages/Results';
 import AuditLog from './pages/AuditLog';
 import AdminAccount from './pages/AdminAccount';
+import FinanceLogin from './pages/FinanceLogin';
+import FinanceLayout from './pages/FinanceLayout';
+import FinanceWorkspace from './pages/FinanceWorkspace';
+import FinancialUsers from './pages/FinancialUsers';
 
 export default function App() {
   return (
@@ -26,6 +30,17 @@ export default function App() {
         <Route path="results" element={<Results />} />
         <Route path="audit" element={<AuditLog />} />
         <Route path="account" element={<AdminAccount />} />
+        <Route path="financial-users" element={<FinancialUsers />} />
+      </Route>
+      <Route path="/finance/login" element={<FinanceLogin />} />
+      <Route path="/finance" element={<FinanceLayout />}>
+        <Route index element={<FinanceWorkspace />} />
+        <Route path="seasons" element={<FinanceWorkspace />} />
+        <Route path="donations" element={<FinanceWorkspace />} />
+        <Route path="expenses" element={<FinanceWorkspace />} />
+        <Route path="approvals" element={<FinanceWorkspace />} />
+        <Route path="ledger" element={<FinanceWorkspace />} />
+        <Route path="audit" element={<FinanceWorkspace />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

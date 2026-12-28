@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, LogOut, Menu, Wallet, CalendarDays, HandCoins, ReceiptText, ClipboardCheck, ScrollText } from 'lucide-react';
+import { LayoutDashboard, LogOut, Menu, Wallet, CalendarDays, HandCoins, ReceiptText, ClipboardCheck, UserCircle } from 'lucide-react';
 import { api, clearAuthToken } from '../api';
 import { Spinner } from '../components';
 
@@ -38,7 +38,7 @@ export default function FinanceLayout() {
           <Link to="/finance/expenses" icon={ReceiptText}>Expenses</Link>
           {user.role === 'expense_approver' && <Link to="/finance/approvals" icon={ClipboardCheck}>Expense Approvals</Link>}
           <Link to="/finance/ledger" icon={Wallet}>Ledger & Transactions</Link>
-          <Link to="/finance/audit" icon={ScrollText}>Audit History</Link>
+          <Link to="/finance/account" icon={UserCircle}>My Account</Link>
         </nav>
         <button className="btn link light" onClick={logout}><LogOut size={16} /> Log out</button>
       </aside>

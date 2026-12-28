@@ -68,3 +68,30 @@ td small{display:block;color:var(--muted);font-size:.78rem;margin-top:3px}
 .inline-reason{min-width:130px;max-width:170px;padding:8px;margin:4px 0}
 .card .filters{align-items:end}
 @media(max-width:640px){.season-select{width:100%;max-width:none;margin:8px 0}.season-select select{width:100%}.finance-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+
+/* Finance staff identity and profile */
+.finance-sidebar .finance-profile{display:flex;align-items:center;gap:11px;padding:14px 10px;margin:8px 0 16px;border:1px solid rgba(255,255,255,.14);border-radius:14px;background:rgba(255,255,255,.06)}
+.finance-avatar{width:42px;height:42px;flex:0 0 42px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:linear-gradient(145deg,#f3d27b,#d4a017);color:#0b1f4d;font-weight:800;letter-spacing:.04em;box-shadow:0 3px 10px rgba(0,0,0,.16)}
+.finance-profile-copy{min-width:0;display:flex;flex-direction:column;gap:3px}
+.finance-profile-copy strong{color:#fff;font-size:.94rem;overflow-wrap:anywhere}
+.finance-profile-copy small{color:#aebcda;font-size:.72rem;overflow-wrap:anywhere}
+.finance-role-badge{display:inline-flex;align-items:center;width:max-content;max-width:100%;padding:3px 9px;border-radius:999px;font-size:.7rem;font-weight:750;letter-spacing:.02em;background:#e6efff;color:#234b88}
+.finance-role-badge.role-financialist{background:#dcf6e8;color:#17643b}
+.finance-role-badge.role-expense_approver{background:#fff0cf;color:#805500}
+.finance-role-badge.role-auditor{background:#eee5ff;color:#603a91}
+.finance-account-page{max-width:900px;margin:0 auto}
+.finance-account-heading{margin-bottom:18px}
+.finance-eyebrow{font-size:.72rem;font-weight:800;letter-spacing:.14em;color:#8a6400}
+.finance-account-heading h1{margin:.25rem 0}
+.finance-account-heading p{margin:.25rem 0}
+.finance-account-profile{display:flex;align-items:center;gap:16px;flex-wrap:wrap;text-align:left;margin-bottom:18px}
+.finance-avatar-large{width:68px;height:68px;flex-basis:68px;font-size:1.25rem}
+.finance-account-identity{flex:1;min-width:160px}
+.finance-account-identity h2{margin:0 0 6px}
+.finance-account-identity p{margin:6px 0 0;font-size:.86rem}
+.finance-active-status{display:inline-flex;align-items:center;gap:7px;color:#17643b;font-size:.82rem;font-weight:700}
+.finance-active-status i{width:8px;height:8px;border-radius:50%;background:#1a9b5b;box-shadow:0 0 0 3px #dff5e8}
+.finance-password-card{max-width:560px;text-align:left}
+.finance-password-card h2{margin-top:0}
+@media(max-width:480px){.finance-account-profile{align-items:flex-start}.finance-active-status{width:100%;margin-left:84px}}

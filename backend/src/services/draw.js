@@ -36,20 +36,35 @@ async function attempt(participantId, db) {
     if (s.status === 'paused') throw new AppError(409, 'PAUSED', 'The lottery is paused. Please try again later.');
     if (s.status === 'closed') throw new AppError(409, 'CLOSED', 'The lottery is closed. Participation has ended.');
 
-    // Every active member can be drawn regardless of gender. Each target can
-    // be assigned only once in this round, and nobody can draw themselves.
+    // A participant may only draw someone of the opposite gender.
+    // Everyone in the smaller group is first selected once. If the other
+    // group has more participants, the randomly preselected repeat targets
+    // may be selected one additional time.
     const cands = (await client.query(
-      `SELECT m.id, m.full_name FROM family_members m
-        WHERE m.is_active AND m.id <> $1
-          AND NOT EXISTS (
-            SELECT 1 FROM draws d
-            WHERE d.assigned_member_id = m.id AND d.round_number = $2
-          )
-        ORDER BY m.id`, [p.id, s.round_number])).rows;
-    if (cands.length === 0) throw new AppError(409, 'NO_CANDIDATES', 'No eligible people are left to draw.');
+      `SELECT m.id, m.full_name,
+              count(d.id)::int AS assigned_count,
+              (rp.member_id IS NOT NULL) AS repeat_allowed
+       FROM family_members m
+       LEFT JOIN draws d
+         ON d.assigned_member_id=m.id AND d.round_number=$3
+       LEFT JOIN repeat_match_permissions rp
+         ON rp.member_id=m.id AND rp.round_number=$3
+       WHERE m.is_active AND m.id <> $1 AND m.gender <> $2
+       GROUP BY m.id, rp.member_id
+       ORDER BY m.id`,
+      [p.id, p.gender, s.round_number]
+    )).rows;
+    const firstTimeTargets = cands.filter((candidate) => Number(candidate.assigned_count) === 0);
+    const repeatTargets = cands.filter((candidate) =>
+      candidate.repeat_allowed && Number(candidate.assigned_count) < 2
+    );
+    const eligibleTargets = firstTimeTargets.length ? firstTimeTargets : repeatTargets;
+    if (eligibleTargets.length === 0) {
+      throw new AppError(409, 'NO_CANDIDATES', 'No eligible opposite-gender targets are left to draw.');
+    }
 
-    // Avoid a dead end on the final pair: if the only other undrawn
-    // participant is still an available target, assign that person now.
+    // Preserve the final-pair safeguard when the other remaining participant
+    // is an eligible target; otherwise choose randomly from eligible targets.
     const remainingParticipants = (await client.query(
       `SELECT m.id FROM family_members m
        WHERE m.is_active AND NOT EXISTS (
@@ -61,9 +76,9 @@ async function attempt(participantId, db) {
     let pick;
     if (remainingParticipants.length === 2) {
       const lastParticipantId = remainingParticipants.find((m) => m.id !== p.id)?.id;
-      pick = cands.find((candidate) => candidate.id === lastParticipantId);
+      pick = eligibleTargets.find((candidate) => candidate.id === lastParticipantId);
     }
-    if (!pick) pick = cands[crypto.randomInt(cands.length)]; // cryptographically secure
+    if (!pick) pick = eligibleTargets[crypto.randomInt(eligibleTargets.length)]; // cryptographically secure
     const ins = await client.query(
       'INSERT INTO draws (participant_id, assigned_member_id, matching_mode, round_number, draw_number) VALUES ($1,$2,$3,$4,$5) RETURNING drawn_at',
       [p.id, pick.id, s.matching_mode, s.round_number, drawNumber]);

@@ -66,6 +66,12 @@ const withClient = async (work) => {
   }
 };
 
+// Admin-only season list used by the season-closing screen.
+router.get('/admin/finance/seasons', requireAdmin, wrap(async (req, res) => {
+  const r = await pool.query('SELECT id,name,start_date,end_date,status,opening_balance FROM seasons ORDER BY start_date DESC');
+  res.json({ data: r.rows });
+}));
+
 // Admin creates and manages financial staff accounts.
 router.post('/admin/financial-users', requireAdmin, wrap(async (req, res) => {
   const { username, password, role } = req.body || {};

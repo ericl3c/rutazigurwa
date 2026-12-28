@@ -4,7 +4,7 @@ import { api, fmtDate } from '../api';
 import { Alert, Spinner } from '../components';
 
 const money = (value) => Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
-const blank = { title: '', purpose: '', expense_amount: '', payment_method: 'momo', category_id: '', comment: '' };
+const blank = { title: '', purpose: '', expense_amount: '', transaction_charge: '0', payment_method: 'momo', category_id: '', comment: '' };
 
 export default function FinanceWorkspace() {
   const location = useLocation();
@@ -233,28 +233,30 @@ export default function FinanceWorkspace() {
           <div className="filters"><input placeholder="Expense title" value={expenseForm.title} onChange={(e) => setExpenseForm({ ...expenseForm, title: e.target.value })} required />
             <input placeholder="Purpose / action" value={expenseForm.purpose} onChange={(e) => setExpenseForm({ ...expenseForm, purpose: e.target.value })} required />
             <input type="number" min="0.01" step="0.01" placeholder="Expense amount" value={expenseForm.expense_amount} onChange={(e) => setExpenseForm({ ...expenseForm, expense_amount: e.target.value })} required />
+            <label>Estimated transaction charge (RWF)</label><input type="number" min="0" step="0.01" placeholder="Expected MoMo / bank charge" value={expenseForm.transaction_charge} onChange={(e) => setExpenseForm({ ...expenseForm, transaction_charge: e.target.value })} required />
             <select value={expenseForm.category_id} onChange={(e) => setExpenseForm({ ...expenseForm, category_id: e.target.value })}><option value="">Category</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
             <select value={expenseForm.payment_method} onChange={(e) => setExpenseForm({ ...expenseForm, payment_method: e.target.value })}><option value="momo">MoMo</option><option value="bank">Bank</option><option value="cash">Cash</option><option value="other">Other</option></select>
             <input placeholder="Comment" value={expenseForm.comment} onChange={(e) => setExpenseForm({ ...expenseForm, comment: e.target.value })} />
-          </div><p className="muted">Submitting an expense does not deduct money. The Expense Approver must approve it first.</p><button className="btn primary" disabled={busy}>Submit for approval</button>
+          </div><p className="muted">Enter an estimated MoMo or bank charge. You can change it when recording the actual payment. This estimate is not deducted until payment is confirmed. Use 0 for cash or no-fee payments.</p><button className="btn primary" disabled={busy}>Submit for approval</button>
         </form>}
-        <div className="table-wrap"><table><thead><tr><th>Date</th><th>Expense</th><th>Amount</th><th>Charge</th><th>Total deduction</th><th>Method</th><th>Status</th><th>Approved by</th><th>Actions</th></tr></thead><tbody>
+        <div className="table-wrap"><table><thead><tr><th>Date</th><th>Expense</th><th>Amount</th><th>Estimated / actual charge</th><th>Total deduction</th><th>Method</th><th>Status</th><th>Approved by</th><th>Actions</th></tr></thead><tbody>
           {expenses.map((e) => <tr key={e.id}><td>{fmtDate(e.created_at)}</td><td>{e.title}<small>{e.purpose}</small></td><td>{money(e.expense_amount)}</td><td>{money(e.transaction_charge)}</td><td>{money(e.total_amount_deducted)}</td><td>{e.payment_method}</td><td><span className="pill">{e.status}</span>{e.rejection_reason && <small>{e.rejection_reason}</small>}</td><td>{e.approved_by_name || '-'}{e.approver_role && <small>{e.approver_role.replace('_', ' ')}</small>}</td><td>
             {canApprove && e.status === 'pending_approval' && <><button className="btn" onClick={() => approveExpense(e.id)} disabled={busy}>Approve</button><input className="inline-reason" placeholder="Reason to reject" value={rejectReasons[e.id] || ''} onChange={(ev) => setRejectReasons({ ...rejectReasons, [e.id]: ev.target.value })} /><button className="btn danger" onClick={() => rejectExpense(e.id)} disabled={busy}>Reject</button></>}
-            {canRecord && ['pending_approval','rejected','approved'].includes(e.status) && <button className="btn" onClick={() => setEditingExpense({ id: e.id, form: { title: e.title, purpose: e.purpose, expense_amount: e.expense_amount, payment_method: e.payment_method, category_id: e.category_id || '', comment: e.comment || '', receipt_url: e.receipt_url || '' } })}>Change</button>}
-            {canRecord && e.status === 'approved' && <button className="btn primary" onClick={() => { setPayingExpense(e); setCharge('0'); }}>Record payment</button>}
+            {canRecord && ['pending_approval','rejected','approved'].includes(e.status) && <button className="btn" onClick={() => setEditingExpense({ id: e.id, form: { title: e.title, purpose: e.purpose, expense_amount: e.expense_amount, transaction_charge: e.transaction_charge ?? '0', payment_method: e.payment_method, category_id: e.category_id || '', comment: e.comment || '', receipt_url: e.receipt_url || '' } })}>Change</button>}
+            {canRecord && e.status === 'approved' && <button className="btn primary" onClick={() => { setPayingExpense(e); setCharge(String(e.transaction_charge ?? '0')); }}>Record payment</button>}
           </td></tr>)}
         </tbody></table></div>
         {editingExpense && <form className="card" onSubmit={saveExpense}><h2>Change expense</h2><div className="filters">
           <input value={editingExpense.form.title} onChange={(e) => setEditingExpense({ ...editingExpense, form: { ...editingExpense.form, title: e.target.value } })} required />
           <input value={editingExpense.form.purpose} onChange={(e) => setEditingExpense({ ...editingExpense, form: { ...editingExpense.form, purpose: e.target.value } })} required />
           <input type="number" min="0.01" step="0.01" value={editingExpense.form.expense_amount} onChange={(e) => setEditingExpense({ ...editingExpense, form: { ...editingExpense.form, expense_amount: e.target.value } })} required />
+          <label>Estimated transaction charge (RWF)</label><input type="number" min="0" step="0.01" value={editingExpense.form.transaction_charge} onChange={(e) => setEditingExpense({ ...editingExpense, form: { ...editingExpense.form, transaction_charge: e.target.value } })} required />
           <select value={editingExpense.form.payment_method} onChange={(e) => setEditingExpense({ ...editingExpense, form: { ...editingExpense.form, payment_method: e.target.value } })}><option value="momo">MoMo</option><option value="bank">Bank</option><option value="cash">Cash</option><option value="other">Other</option></select>
         </div><p className="muted">Changing an expense sends it back for approval. Paid expenses cannot be edited.</p><button className="btn primary" disabled={busy}>Save and resubmit</button><button type="button" className="btn" onClick={() => setEditingExpense(null)}>Cancel</button></form>}
         {payingExpense && <form className="card" onSubmit={payExpense}><h2>Record expense payment</h2><p>{payingExpense.title} · Expense {money(payingExpense.expense_amount)} RWF</p>
-          <label>Transaction charge paid (RWF)</label><input type="number" min="0" step="0.01" value={charge} onChange={(e) => setCharge(e.target.value)} required />
+          <label>Actual transaction charge paid (RWF)</label><input type="number" min="0" step="0.01" value={charge} onChange={(e) => setCharge(e.target.value)} required />
           <label>Payment transaction reference (optional)</label><input value={expenseReference} onChange={(e) => setExpenseReference(e.target.value)} placeholder="MoMo / bank reference" />
-          <p className="muted">Total balance deduction: {money(Number(payingExpense.expense_amount) + Number(charge))} RWF. Enter the actual MoMo or bank charge; use 0 for cash or no-fee payments.</p>
+          <p className="muted">Total balance deduction: {money(Number(payingExpense.expense_amount) + Number(charge))} RWF. The amount is prefilled from the estimate. Confirm or change it to the actual MoMo or bank charge; use 0 for cash or no-fee payments.</p>
           <button className="btn primary" disabled={busy}>Confirm payment and deduct balance</button><button type="button" className="btn" onClick={() => setPayingExpense(null)}>Cancel</button>
         </form>}
       </>}

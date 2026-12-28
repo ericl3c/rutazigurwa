@@ -161,6 +161,12 @@ describe('financial management', () => {
     const season = await cashier.post('/finance/seasons', { name: 'Permissions Season', start_date: '2026-01-01', end_date: '2026-12-31', contribution_amount: 1000 });
     expect(season.status).toBe(201);
     await cashier.patch(`/finance/seasons/${season.body.id}/activate`, {});
+    const funding = await cashier.post('/finance/donations', {
+      donor_type: 'external', full_name: 'Permissions Test Supporter',
+      phone_number: '0788111222', season_id: season.body.id,
+      amount: 500, payment_method: 'cash'
+    });
+    expect(funding.status).toBe(201);
     const expense = await cashier.post('/finance/expenses', { season_id: season.body.id, title: 'Transport', purpose: 'Transport for the meeting', expense_amount: 100, payment_method: 'cash' });
     expect(expense.status).toBe(201);
 
@@ -176,6 +182,12 @@ describe('financial management', () => {
     const cashier = finance(await financeLogin('same-person'));
     const season = await cashier.post('/finance/seasons', { name: 'Self Approval Season', start_date: '2026-01-01', end_date: '2026-12-31', contribution_amount: 100 });
     await cashier.patch(`/finance/seasons/${season.body.id}/activate`, {});
+    const funding = await cashier.post('/finance/donations', {
+      donor_type: 'external', full_name: 'Self Approval Test Supporter',
+      phone_number: '0788222333', season_id: season.body.id,
+      amount: 100, payment_method: 'cash'
+    });
+    expect(funding.status).toBe(201);
     const expense = await cashier.post('/finance/expenses', { season_id: season.body.id, title: 'Self approval', purpose: 'Should not approve own expense', expense_amount: 50, payment_method: 'cash' });
     const response = await cashier.patch(`/finance/expenses/${expense.body.id}/approve`, {});
     expect(response.status).toBe(403);

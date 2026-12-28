@@ -73,6 +73,12 @@ router.get('/admin/finance/seasons', requireAdmin, wrap(async (req, res) => {
   res.json({ data: r.rows });
 }));
 
+// Financial audit history is restricted to administrators.
+router.get('/admin/financial-audit-logs', requireAdmin, wrap(async (req, res) => {
+  const r = await pool.query('SELECT * FROM financial_audit_logs ORDER BY created_at DESC LIMIT 1000');
+  res.json({ data: r.rows });
+}));
+
 // Admin creates and manages financial staff accounts.
 router.post('/admin/financial-users', requireAdmin, wrap(async (req, res) => {
   const { username, password, role } = req.body || {};
@@ -198,6 +204,31 @@ router.post('/admin/finance/seasons/:id/close', requireAdmin, wrap(async (req, r
 
 router.use('/finance', authenticateFinance);
 router.get('/finance/me', (req, res) => res.json(req.financeUser));
+
+// Financial staff can update their own password; roles and account status remain Admin-controlled.
+router.patch('/finance/account/password', wrap(async (req, res) => {
+  const currentPassword = req.body?.current_password;
+  const newPassword = req.body?.new_password;
+  if (typeof currentPassword !== 'string' || typeof newPassword !== 'string' ||
+      newPassword.length < 10 || newPassword.length > 200) {
+    throw new AppError(400, 'VALIDATION', 'Enter your current password and a new password of at least 10 characters.');
+  }
+  const result = await pool.query('SELECT password_hash FROM financial_users WHERE id=$1', [req.financeUser.id]);
+  const user = result.rows[0];
+  if (!user || !(await bcrypt.compare(currentPassword, user.password_hash))) {
+    throw new AppError(400, 'CURRENT_PASSWORD_INVALID', 'Your current password is incorrect.');
+  }
+  const hash = await bcrypt.hash(newPassword, 12);
+  await pool.query('UPDATE financial_users SET password_hash=$1 WHERE id=$2', [hash, req.financeUser.id]);
+  await pool.query(
+    `INSERT INTO financial_audit_logs(actor_user_id,actor_role,action,entity_type,entity_id,details)
+     VALUES($1,$2,'own_password_changed','financial_user',$3,'{}'::jsonb)`,
+    [req.financeUser.id, req.financeUser.role, String(req.financeUser.id)]
+  );
+  res.json({ ok: true, message: 'Password updated successfully. Please log in again.' });
+}));
+
+
 
 // Seasons and contributions.
 router.get('/finance/seasons', wrap(async (req, res) => {
@@ -506,10 +537,8 @@ router.get('/finance/ledger', wrap(async (req, res) => {
   );
   res.json({ data: r.rows });
 }));
-router.get('/finance/audit-logs', wrap(async (req, res) => {
-  const r = await pool.query('SELECT * FROM financial_audit_logs ORDER BY created_at DESC LIMIT 500');
-  res.json({ data: r.rows });
-}));
+// Finance staff cannot view the organization-wide audit history; Admin uses /admin/financial-audit-logs.
+
 router.get('/finance/expense-categories', wrap(async (req, res) => {
   const r = await pool.query('SELECT id,name FROM expense_categories WHERE is_active=true ORDER BY name');
   res.json({ data: r.rows });

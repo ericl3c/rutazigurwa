@@ -7,6 +7,7 @@ const { issueToken, verifyToken } = require('../services/authToken');
 
 const PAYMENT_METHODS = ['momo', 'bank', 'cash', 'other'];
 const ROLES = ['financialist', 'expense_approver', 'auditor'];
+const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 12);
 const money = (value, field = 'amount', allowZero = false) => {
   const n = Number(value);
   if (!Number.isFinite(n) || (allowZero ? n < 0 : n <= 0) || n > 999999999999) {
@@ -129,8 +130,7 @@ router.post('/finance/login', wrap(async (req, res) => {
   }
   const result = await pool.query('SELECT id, password_hash, role, is_active FROM financial_users WHERE username=$1', [name]);
   const user = result.rows[0];
-  const dummy = '$2a$12$C6UzMDM.H6dfI/f/IKcEe.5h9Y9v1Wv0kz8w8eY9Q7j9Q7j9Q7j9Q7';
-  const valid = await bcrypt.compare(password, user ? user.password_hash : dummy).catch(() => false);
+  const valid = await bcrypt.compare(password, user ? user.password_hash : DUMMY_HASH);
   if (!user || !user.is_active || !valid) throw new AppError(401, 'INVALID_CREDENTIALS', 'Incorrect username or password.');
   await pool.query(
     'INSERT INTO financial_audit_logs(actor_user_id,actor_role,action,entity_type,entity_id) VALUES($1,$2,$3,$4,$5)',

@@ -45,7 +45,7 @@ export default function FinanceWorkspace() {
       const active = r.data.find((s) => s.status === 'active') || r.data[0];
       setSeasonId(String(active.id));
     }
-  }, [seasonId, role]);
+  }, [seasonId]);
 
   const loadData = useCallback(async () => {
     if (!seasonId) return;
@@ -64,7 +64,7 @@ export default function FinanceWorkspace() {
     setExpenses(ex.data || []);
     setLedger(l.data || []);
     setAuditLogs(a.data || []);
-  }, [seasonId]);
+  }, [seasonId, role]);
 
   useEffect(() => {
     let active = true;

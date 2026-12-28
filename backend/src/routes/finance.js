@@ -75,7 +75,9 @@ router.get('/admin/finance/seasons', requireAdmin, wrap(async (req, res) => {
 
 // Financial audit history is restricted to administrators.
 router.get('/admin/financial-audit-logs', requireAdmin, wrap(async (req, res) => {
-  const r = await pool.query('SELECT * FROM financial_audit_logs ORDER BY created_at DESC LIMIT 1000');
+  const r = await pool.query(`SELECT l.*, u.username AS actor_username
+    FROM financial_audit_logs l LEFT JOIN financial_users u ON u.id=l.actor_user_id
+    ORDER BY l.created_at DESC LIMIT 1000`);
   res.json({ data: r.rows });
 }));
 

@@ -8,6 +8,12 @@ const HEADERS = {
   "X-Requested-With": "family-lottery",
 };
 
+const AUTH_MESSAGES = {
+  admin: "Administrator login required. Please log in again.",
+  member: "Member login required. Please log in again.",
+  finance: "Financial staff login required. Please log in again.",
+};
+
 const TOKEN_KEYS = {
   admin: "rutazigurwa.adminToken",
   member: "rutazigurwa.memberToken",
@@ -80,9 +86,7 @@ async function request(method, path, body) {
       data.error?.message ||
         data.message ||
         (res.status === 401
-          ? scope === "finance" ? "Financial staff login required. Please log in again."
-            : scope === "member" ? "Member login required. Please log in again."
-              : "Administrator login required. Please log in again."
+          ? (AUTH_MESSAGES[scope] || AUTH_MESSAGES.admin)
           : "Something went wrong. Please try again.")
     );
   }

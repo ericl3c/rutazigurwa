@@ -70,6 +70,22 @@ const withClient = async (work) => {
 
 // Apply stored member credits to a season's contribution obligations.
 // This is an internal allocation only: it does not create a financial-ledger entry.
+const lockExpenseCapacity = async (client, seasonId, excludeExpenseId = null) => {
+  const season = (await client.query('SELECT id,opening_balance,status FROM seasons WHERE id=$1 FOR UPDATE', [seasonId])).rows[0];
+  if (!season) throw new AppError(404, 'SEASON_NOT_FOUND', 'Season not found.');
+  const totals = (await client.query(
+    `SELECT (s.opening_balance + COALESCE(SUM(l.amount) FILTER (WHERE l.direction='credit' AND l.transaction_type <> 'opening_balance'),0)
+      - COALESCE(SUM(l.amount) FILTER (WHERE l.direction='debit'),0))::numeric(14,2) AS available_balance,
+      COALESCE((SELECT SUM(e.expense_amount) FROM expenses e WHERE e.season_id=s.id
+        AND e.status IN ('pending_approval','approved') AND ($2::int IS NULL OR e.id<>$2)),0)::numeric(14,2) AS reserved_amount
+     FROM seasons s LEFT JOIN financial_ledger l ON l.season_id=s.id WHERE s.id=$1 GROUP BY s.id`,
+    [seasonId, excludeExpenseId]
+  )).rows[0];
+  const available = Number(totals.available_balance || 0);
+  const reserved = Number(totals.reserved_amount || 0);
+  return { available, reserved, free: available - reserved, status: season.status };
+};
+
 const applyMemberCredits = async (client, seasonId) => {
   const rows = (await client.query(
     `SELECT sc.id AS contribution_id, sc.member_id, sc.required_amount
@@ -141,8 +157,9 @@ router.patch('/admin/finance/expenses/:id/approve', requireAdmin, wrap(async (re
   const result = await withClient(async (client) => {
     const expense = (await client.query('SELECT * FROM expenses WHERE id=$1 FOR UPDATE', [id])).rows[0];
     if (!expense) throw new AppError(404, 'NOT_FOUND', 'Expense not found.');
-    const season = (await client.query('SELECT status FROM seasons WHERE id=$1', [expense.season_id])).rows[0];
-    if (!season || season.status !== 'active') throw new AppError(409, 'SEASON_NOT_ACTIVE', 'Expenses in a closed season cannot be approved.');
+    const capacity = await lockExpenseCapacity(client, expense.season_id);
+    if (capacity.status !== 'active') throw new AppError(409, 'SEASON_NOT_ACTIVE', 'Expenses in a closed season cannot be approved.');
+    if (capacity.available < capacity.reserved) throw new AppError(409, 'INSUFFICIENT_BALANCE', 'The balance no longer covers all pending and approved expenses.');
     if (expense.status !== 'pending_approval') throw new AppError(409, 'INVALID_STATUS', 'Only pending expenses can be approved.');
     const admin = (await client.query('SELECT username FROM admins WHERE id=$1', [req.adminId])).rows[0];
     const updated = (await client.query(
@@ -541,19 +558,19 @@ router.post('/finance/expenses', allow('financialist'), wrap(async (req, res) =>
   if (!Number.isSafeInteger(seasonId) || seasonId < 1 || !name || name.length > 150 || !reason) throw new AppError(400, 'VALIDATION', 'Season, expense title and purpose are required.');
   const amount = money(expense_amount, 'Expense amount');
   const paymentMethod = method(payment_method);
-  const r = await pool.query(
-    `INSERT INTO expenses(season_id,category_id,title,purpose,expense_amount,payment_method,comment,receipt_url,recorded_by)
-     SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9 WHERE EXISTS(SELECT 1 FROM seasons WHERE id=$1 AND status='active')
-     RETURNING *`,
-    [seasonId, categoryId, name, reason, amount, paymentMethod, comment || null, receipt_url || null, req.financeUser.id]
-  );
-  if (!r.rows[0]) throw new AppError(409, 'SEASON_NOT_ACTIVE', 'Expenses can only be submitted for an active season.');
-  await pool.query(
-    `INSERT INTO financial_audit_logs(actor_user_id,actor_role,action,entity_type,entity_id,details)
-     VALUES($1,$2,'expense_submitted','expense',$3,$4::jsonb)`,
-    [req.financeUser.id, req.financeUser.role, String(r.rows[0].id), JSON.stringify({ amount, payment_method: paymentMethod })]
-  );
-  res.status(201).json(r.rows[0]);
+  const created = await withClient(async (client) => {
+    const capacity = await lockExpenseCapacity(client, seasonId);
+    if (capacity.status !== 'active') throw new AppError(409, 'SEASON_NOT_ACTIVE', 'Expenses can only be submitted for an active season.');
+    if (capacity.free < Number(amount)) throw new AppError(409, 'INSUFFICIENT_BALANCE', 'Insufficient balance. Free to reserve: RWF ' + capacity.free.toFixed(2) + '; requested: RWF ' + Number(amount).toFixed(2) + '.');
+    const inserted = (await client.query(
+      `INSERT INTO expenses(season_id,category_id,title,purpose,expense_amount,payment_method,comment,receipt_url,recorded_by)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+      [seasonId, categoryId, name, reason, amount, paymentMethod, comment || null, receipt_url || null, req.financeUser.id]
+    )).rows[0];
+    await audit(client, financeActor(req), 'expense_submitted', 'expense', inserted.id, { amount, payment_method: paymentMethod });
+    return inserted;
+  });
+  res.status(201).json(created);
 }));
 router.patch('/finance/expenses/:id', allow('financialist'), wrap(async (req, res) => {
   const id = Number(req.params.id);
@@ -561,10 +578,11 @@ router.patch('/finance/expenses/:id', allow('financialist'), wrap(async (req, re
   const result = await withClient(async (client) => {
     const old = (await client.query('SELECT * FROM expenses WHERE id=$1 FOR UPDATE', [id])).rows[0];
     if (!old) throw new AppError(404, 'NOT_FOUND', 'Expense not found.');
-    const seasonState = (await client.query('SELECT status FROM seasons WHERE id=$1', [old.season_id])).rows[0];
-    if (!seasonState || seasonState.status !== 'active') throw new AppError(409, 'SEASON_NOT_ACTIVE', 'Expenses in a closed season cannot be changed.');
+    const capacity = await lockExpenseCapacity(client, old.season_id, id);
+    if (capacity.status !== 'active') throw new AppError(409, 'SEASON_NOT_ACTIVE', 'Expenses in a closed season cannot be changed.');
     if (!['pending_approval','rejected','approved'].includes(old.status)) throw new AppError(409, 'EXPENSE_LOCKED', 'A paid expense cannot be edited. Record a correction through an audited adjustment.');
     const nextAmount = expense_amount == null ? old.expense_amount : money(expense_amount, 'Expense amount');
+    if (capacity.free < Number(nextAmount)) throw new AppError(409, 'INSUFFICIENT_BALANCE', 'Insufficient balance. Free to reserve: RWF ' + capacity.free.toFixed(2) + '; requested: RWF ' + Number(nextAmount).toFixed(2) + '.');
     const nextMethod = payment_method == null ? old.payment_method : method(payment_method);
     const nextTitle = title == null ? old.title : String(title).trim();
     const nextPurpose = purpose == null ? old.purpose : String(purpose).trim();
@@ -584,8 +602,9 @@ router.patch('/finance/expenses/:id/approve', allow('expense_approver'), wrap(as
   const result = await withClient(async (client) => {
     const expense = (await client.query('SELECT * FROM expenses WHERE id=$1 FOR UPDATE', [id])).rows[0];
     if (!expense) throw new AppError(404, 'NOT_FOUND', 'Expense not found.');
-    const seasonState = (await client.query('SELECT status FROM seasons WHERE id=$1', [expense.season_id])).rows[0];
-    if (!seasonState || seasonState.status !== 'active') throw new AppError(409, 'SEASON_NOT_ACTIVE', 'Expenses in a closed season cannot be approved.');
+    const capacity = await lockExpenseCapacity(client, expense.season_id);
+    if (capacity.status !== 'active') throw new AppError(409, 'SEASON_NOT_ACTIVE', 'Expenses in a closed season cannot be approved.');
+    if (capacity.available < capacity.reserved) throw new AppError(409, 'INSUFFICIENT_BALANCE', 'The balance no longer covers all pending and approved expenses.');
     if (expense.status !== 'pending_approval') throw new AppError(409, 'INVALID_STATUS', 'Only pending expenses can be approved.');
     if (expense.recorded_by === req.financeUser.id) throw new AppError(403, 'SELF_APPROVAL', 'You cannot approve an expense you recorded.');
     const r = await client.query("UPDATE expenses SET status='approved',approved_by=$1,approved_at=now(),rejection_reason=NULL WHERE id=$2 RETURNING *", [req.financeUser.id,id]);
@@ -615,10 +634,11 @@ router.post('/finance/expenses/:id/pay', allow('financialist'), wrap(async (req,
   const result = await withClient(async (client) => {
     const expense = (await client.query('SELECT * FROM expenses WHERE id=$1 FOR UPDATE', [id])).rows[0];
     if (!expense) throw new AppError(404, 'NOT_FOUND', 'Expense not found.');
-    const seasonState = (await client.query('SELECT status FROM seasons WHERE id=$1', [expense.season_id])).rows[0];
-    if (!seasonState || seasonState.status !== 'active') throw new AppError(409, 'SEASON_NOT_ACTIVE', 'Expenses in a closed season cannot be paid.');
+    const capacity = await lockExpenseCapacity(client, expense.season_id);
+    if (capacity.status !== 'active') throw new AppError(409, 'SEASON_NOT_ACTIVE', 'Expenses in a closed season cannot be paid.');
     if (expense.status !== 'approved') throw new AppError(409, 'INVALID_STATUS', 'Only approved expenses can be paid.');
     if (expense.payment_method === 'cash' && Number(charge) > 0) throw new AppError(400, 'INVALID_CHARGE', 'Cash expenses cannot have a mobile or bank transaction charge.');
+    if (capacity.available < capacity.reserved + Number(charge)) throw new AppError(409, 'INSUFFICIENT_BALANCE', 'Insufficient balance for all reserved expenses plus this transaction charge.');
     const r = (await client.query(
       "UPDATE expenses SET transaction_charge=$1,transaction_reference=$2,status='paid',paid_at=now() WHERE id=$3 RETURNING *",
       [charge, reference, id]

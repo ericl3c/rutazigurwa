@@ -247,7 +247,7 @@ router.patch('/finance/seasons/:id/activate', allow('financialist'), wrap(async 
   });
   res.json(updated);
 }));
-router.get('/finance/contributions', wrap(async (req, res) => {
+router.get('/finance/contributions', allow('financialist', 'auditor'), wrap(async (req, res) => {
   const seasonId = Number(req.query.season_id);
   if (!Number.isSafeInteger(seasonId) || seasonId < 1) throw new AppError(400, 'VALIDATION', 'Choose a season.');
   const q = String(req.query.q || '').trim().slice(0, 100);
@@ -308,7 +308,7 @@ router.post('/finance/payments', allow('financialist'), wrap(async (req, res) =>
 }));
 
 // Donations: member and external donors; full amount is credited without incoming fees.
-router.get('/finance/donations', wrap(async (req, res) => {
+router.get('/finance/donations', allow('financialist', 'auditor'), wrap(async (req, res) => {
   const r = await pool.query(`
     SELECT d.*, dn.full_name AS donor_name, dn.phone_number AS donor_phone, dn.donor_type
     FROM donations d JOIN donors dn ON dn.id=d.donor_id

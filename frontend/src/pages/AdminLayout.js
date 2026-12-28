@@ -23,6 +23,7 @@ export default function AdminLayout() {
           <L to="/admin/audit" icon={ScrollText}>Audit log</L>
           <L to="/admin/account" icon={UserRoundCog}>Account</L>
           <L to="/admin/financial-users" icon={Wallet}>Financial Staff</L>
+          <L to="/admin/financial-audit" icon={ScrollText}>Financial Audit History</L>
         </nav>
         <button className="btn link light" onClick={logout}><LogOut size={16} /> Log out</button>
       </aside>

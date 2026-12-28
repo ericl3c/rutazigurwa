@@ -43,6 +43,7 @@ export default function App() {
         <Route path="seasons" element={<FinanceWorkspace />} />
         <Route path="donations" element={<FinanceWorkspace />} />
         <Route path="expenses" element={<FinanceWorkspace />} />
+        <Route path="reports" element={<FinanceWorkspace />} />
         <Route path="approvals" element={<FinanceWorkspace />} />
         <Route path="ledger" element={<FinanceWorkspace />} />
         <Route path="audit" element={<FinanceWorkspace />} />

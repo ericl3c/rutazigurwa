@@ -72,6 +72,9 @@ td small{display:block;color:var(--muted);font-size:.78rem;margin-top:3px}
 
 /* Finance staff identity and profile */
 .finance-sidebar .finance-profile{display:flex;align-items:center;gap:11px;padding:14px 10px;margin:8px 0 16px;border:1px solid rgba(255,255,255,.14);border-radius:14px;background:rgba(255,255,255,.06)}
+.finance-sidebar{overflow:hidden}
+.finance-sidebar nav{min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.finance-sidebar>button{flex:0 0 auto;margin-top:12px}
 .finance-avatar{width:42px;height:42px;flex:0 0 42px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:linear-gradient(145deg,#f3d27b,#d4a017);color:#0b1f4d;font-weight:800;letter-spacing:.04em;box-shadow:0 3px 10px rgba(0,0,0,.16)}
 .finance-profile-copy{min-width:0;display:flex;flex-direction:column;gap:3px}
 .finance-profile-copy strong{color:#fff;font-size:.94rem;overflow-wrap:anywhere}

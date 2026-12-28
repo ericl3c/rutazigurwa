@@ -1,11 +1,13 @@
 const router = require('express').Router();
 const bcrypt = require('bcryptjs');
+const { randomBytes } = require('crypto');
 const pool = require('../db');
 const { AppError, wrap } = require('../errors');
 const { requireAdmin } = require('../middleware/auth');
 const { issueToken, verifyToken } = require('../services/authToken');
 
 const PAYMENT_METHODS = ['momo', 'bank', 'cash', 'other'];
+const transactionReference = (kind) => `RZ-${kind}-${Date.now().toString(36).toUpperCase()}-${randomBytes(5).toString('hex').toUpperCase()}`;
 const ROLES = ['financialist', 'expense_approver', 'auditor'];
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 12);
 const money = (value, field = 'amount', allowZero = false) => {
@@ -396,6 +398,29 @@ router.post('/finance/seasons', allow('financialist'), wrap(async (req, res) => 
   });
   res.status(201).json(created);
 }));
+router.delete('/finance/seasons/:id', allow('financialist'), wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id < 1) throw new AppError(400, 'VALIDATION', 'Choose a valid season.');
+  await withClient(async (client) => {
+    const season = (await client.query('SELECT id,name,status FROM seasons WHERE id=$1 FOR UPDATE', [id])).rows[0];
+    if (!season) throw new AppError(404, 'NOT_FOUND', 'Season not found.');
+    if (season.status !== 'draft') throw new AppError(409, 'SEASON_NOT_DRAFT', 'Only draft seasons can be deleted. Active or closed seasons are kept for financial history.');
+    const activity = (await client.query(
+      `SELECT
+        EXISTS(SELECT 1 FROM payments p JOIN season_contributions sc ON sc.id=p.contribution_id WHERE sc.season_id=$1) OR
+        EXISTS(SELECT 1 FROM donations d WHERE d.season_id=$1) OR
+        EXISTS(SELECT 1 FROM expenses e WHERE e.season_id=$1) OR
+        EXISTS(SELECT 1 FROM financial_ledger l WHERE l.season_id=$1) OR
+        EXISTS(SELECT 1 FROM season_transfers st WHERE st.from_season_id=$1 OR st.to_season_id=$1) AS has_activity`,
+      [id]
+    )).rows[0];
+    if (activity.has_activity) throw new AppError(409, 'SEASON_HAS_ACTIVITY', 'This season has financial records and cannot be deleted.');
+    await client.query('DELETE FROM season_contributions WHERE season_id=$1', [id]);
+    await client.query('DELETE FROM seasons WHERE id=$1', [id]);
+    await audit(client, financeActor(req), 'season_deleted', 'season', id, { name: season.name });
+  });
+  res.json({ ok: true });
+}));
 router.patch('/finance/seasons/:id/activate', allow('financialist'), wrap(async (req, res) => {
   const id = Number(req.params.id);
   const updated = await withClient(async (client) => {
@@ -460,7 +485,7 @@ router.post('/finance/payments', allow('financialist'), wrap(async (req, res) =>
     const p = (await client.query(
       `INSERT INTO payments(contribution_id,amount,payment_method,transaction_reference,comment,recorded_by)
        VALUES($1,$2,$3,$4,$5,$6) RETURNING *`,
-      [contributionId, value, paymentMethod, transaction_reference || null, comment || null, req.financeUser.id]
+      [contributionId, value, paymentMethod, String(transaction_reference || '').trim() || transactionReference('PAY'), comment || null, req.financeUser.id]
     )).rows[0];
     if (overpayment > 0) {
       await client.query(
@@ -522,7 +547,7 @@ router.post('/finance/donations', allow('financialist'), wrap(async (req, res) =
     const donation = (await client.query(
       `INSERT INTO donations(donor_id,season_id,amount,payment_method,transaction_reference,comment,recorded_by)
        VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-      [donor.id, seasonId, value, paymentMethod, transaction_reference || null, comment || null, req.financeUser.id]
+      [donor.id, seasonId, value, paymentMethod, String(transaction_reference || '').trim() || transactionReference('DON'), comment || null, req.financeUser.id]
     )).rows[0];
     await client.query(
       `INSERT INTO financial_ledger(season_id,transaction_type,direction,amount,source_type,source_id,description,recorded_by)
@@ -634,7 +659,7 @@ router.patch('/finance/expenses/:id/reject', allow('expense_approver'), wrap(asy
 router.post('/finance/expenses/:id/pay', allow('financialist'), wrap(async (req, res) => {
   const id = Number(req.params.id);
   const charge = money(req.body?.transaction_charge ?? 0, 'Transaction charge', true);
-  const reference = req.body?.transaction_reference || null;
+  const reference = String(req.body?.transaction_reference || '').trim() || transactionReference('EXP');
   const result = await withClient(async (client) => {
     const expense = (await client.query('SELECT * FROM expenses WHERE id=$1 FOR UPDATE', [id])).rows[0];
     if (!expense) throw new AppError(404, 'NOT_FOUND', 'Expense not found.');

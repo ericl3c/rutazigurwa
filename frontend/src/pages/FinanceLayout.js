@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, LogOut, Menu, Wallet, CalendarDays, HandCoins, ReceiptText, ClipboardCheck, UserCircle } from 'lucide-react';
+import { LayoutDashboard, LogOut, Menu, Wallet, CalendarDays, HandCoins, ReceiptText, ClipboardCheck, UserCircle, FileDown } from 'lucide-react';
 import { api, clearAuthToken } from '../api';
 import { Spinner } from '../components';
 
@@ -62,6 +62,7 @@ export default function FinanceLayout() {
           <Link to="/finance" icon={LayoutDashboard}>Overview</Link>
           {user.role !== 'expense_approver' && <Link to="/finance/seasons" icon={CalendarDays}>Seasons & Contributions</Link>}
           {user.role !== 'expense_approver' && <Link to="/finance/donations" icon={HandCoins}>Donations</Link>}
+          {user.role === 'financialist' && <Link to="/finance/reports" icon={FileDown}>Season Reports</Link>}
           <Link to="/finance/expenses" icon={ReceiptText}>Expenses</Link>
           {user.role === 'expense_approver' && <Link to="/finance/approvals" icon={ClipboardCheck}>Expense Approvals</Link>}
           <Link to="/finance/ledger" icon={Wallet}>Ledger & Transactions</Link>

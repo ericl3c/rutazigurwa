@@ -45,14 +45,15 @@ export default function FinanceWorkspace() {
       const active = r.data.find((s) => s.status === 'active') || r.data[0];
       setSeasonId(String(active.id));
     }
-  }, [seasonId]);
+  }, [seasonId, role]);
 
   const loadData = useCallback(async () => {
     if (!seasonId) return;
+    const canViewContributionsAndDonations = role !== 'expense_approver';
     const [d, c, dn, ex, l, a] = await Promise.all([
       api.get('/finance/dashboard?season_id=' + seasonId),
-      api.get('/finance/contributions?season_id=' + seasonId),
-      api.get('/finance/donations?season_id=' + seasonId),
+      canViewContributionsAndDonations ? api.get('/finance/contributions?season_id=' + seasonId) : Promise.resolve({ data: [] }),
+      canViewContributionsAndDonations ? api.get('/finance/donations?season_id=' + seasonId) : Promise.resolve({ data: [] }),
       api.get('/finance/expenses?season_id=' + seasonId),
       api.get('/finance/ledger?season_id=' + seasonId),
       api.get('/finance/audit-logs'),
@@ -158,6 +159,14 @@ export default function FinanceWorkspace() {
     donations: 'Donations', expenses: 'Expense Management',
     approvals: 'Expense Approvals', ledger: 'Ledger & Transactions', audit: 'Financial Audit History'
   }[section] || 'Financial Dashboard';
+
+  const allowedSections = role === 'expense_approver'
+    ? ['dashboard', 'expenses', 'approvals', 'ledger', 'audit']
+    : ['dashboard', 'seasons', 'donations', 'expenses', 'ledger', 'audit'];
+
+  if (role && !allowedSections.includes(section)) {
+    return <div className="card"><h2>Access restricted</h2><p>Your {role.replace('_', ' ')} role does not have access to this section.</p></div>;
+  }
 
   return (
     <>

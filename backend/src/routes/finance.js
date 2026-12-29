@@ -26,7 +26,7 @@ const audit = async (client, actor, action, entityType, entityId, details = {}) 
     `INSERT INTO financial_audit_logs
      (actor_user_id, actor_role, action, entity_type, entity_id, details)
      VALUES ($1,$2,$3,$4,$5,$6::jsonb)`,
-    [actor.id || null, actor.role, action, entityType, entityId == null ? null : String(entityId), JSON.stringify(details)]
+    [actor.id || null, actor.developerId ? `developer_${actor.role}` : actor.role, action, entityType, entityId == null ? null : String(entityId), JSON.stringify(actor.developerId ? { ...details, developer_id: actor.developerId, developer_email: actor.developerEmail } : details)]
   );
 };
 const authenticateFinance = (req, res, next) => {
@@ -38,7 +38,25 @@ const authenticateFinance = (req, res, next) => {
     const verified = verifyToken(parts[1], role);
     return verified ? { ...verified, role } : null;
   }).find(Boolean);
-  if (!claims) return next(new AppError(401, 'INVALID_TOKEN', 'Session is invalid or expired.'));
+  const developerClaims = claims ? null : verifyToken(parts[1], 'developer');
+  if (!claims && (!developerClaims || !ROLES.includes(developerClaims.selectedRole))) {
+    return next(new AppError(401, 'INVALID_TOKEN', 'Session is invalid or expired.'));
+  }
+  if (developerClaims) {
+    pool.query('SELECT email,is_active FROM developers WHERE id=$1', [developerClaims.id])
+      .then(({ rows }) => {
+        const developer = rows[0];
+        if (!developer || !developer.is_active || developer.email !== developerClaims.email) {
+          return next(new AppError(401, 'UNAUTHORIZED', 'Developer account is inactive.'));
+        }
+        req.financeUser = {
+          id: null, username: developer.email, role: developerClaims.selectedRole,
+          developerId: developerClaims.id, developerEmail: developer.email,
+        };
+        next();
+      }).catch(next);
+    return;
+  }
   pool.query('SELECT id, username, role, is_active FROM financial_users WHERE id=$1', [claims.id])
     .then(({ rows }) => {
       const user = rows[0];
@@ -625,9 +643,9 @@ router.post('/finance/expenses', allow('financialist'), wrap(async (req, res) =>
     if (capacity.status !== 'active') throw new AppError(409, 'SEASON_NOT_ACTIVE', 'Expenses can only be submitted for an active season.');
     if (capacity.free < Number(amount)) throw new AppError(409, 'INSUFFICIENT_BALANCE', 'Insufficient balance. Free to reserve: RWF ' + capacity.free.toFixed(2) + '; requested: RWF ' + Number(amount).toFixed(2) + '.');
     const inserted = (await client.query(
-      `INSERT INTO expenses(season_id,category_id,title,purpose,expense_amount,transaction_charge,payment_method,comment,receipt_url,recorded_by)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
-      [seasonId, categoryId, name, reason, amount, estimatedCharge, paymentMethod, comment || null, receipt_url || null, req.financeUser.id]
+      `INSERT INTO expenses(season_id,category_id,title,purpose,expense_amount,transaction_charge,payment_method,comment,receipt_url,recorded_by,recorded_by_developer_id)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [seasonId, categoryId, name, reason, amount, estimatedCharge, paymentMethod, comment || null, receipt_url || null, req.financeUser.id, req.financeUser.developerId || null]
     )).rows[0];
     await audit(client, financeActor(req), 'expense_submitted', 'expense', inserted.id, { amount, payment_method: paymentMethod });
     return inserted;
@@ -652,7 +670,7 @@ router.patch('/finance/expenses/:id', allow('financialist'), wrap(async (req, re
     const nextPurpose = purpose == null ? old.purpose : String(purpose).trim();
     const r = await client.query(
       `UPDATE expenses SET title=$1,purpose=$2,expense_amount=$3,transaction_charge=$4,payment_method=$5,category_id=$6,comment=$7,receipt_url=$8,
-       status='pending_approval',approved_by=NULL,approved_at=NULL,rejection_reason=NULL
+       status='pending_approval',approved_by=NULL,approved_by_developer_id=NULL,approved_at=NULL,rejection_reason=NULL
        WHERE id=$9 RETURNING *`,
       [nextTitle,nextPurpose,nextAmount,nextCharge,nextMethod,category_id === undefined ? old.category_id : (category_id || null),comment === undefined ? old.comment : comment,receipt_url === undefined ? old.receipt_url : receipt_url,id]
     );
@@ -670,8 +688,11 @@ router.patch('/finance/expenses/:id/approve', allow('expense_approver'), wrap(as
     if (capacity.status !== 'active') throw new AppError(409, 'SEASON_NOT_ACTIVE', 'Expenses in a closed season cannot be approved.');
     if (capacity.available < capacity.reserved) throw new AppError(409, 'INSUFFICIENT_BALANCE', 'The balance no longer covers all pending and approved expenses.');
     if (expense.status !== 'pending_approval') throw new AppError(409, 'INVALID_STATUS', 'Only pending expenses can be approved.');
-    if (expense.recorded_by === req.financeUser.id) throw new AppError(403, 'SELF_APPROVAL', 'You cannot approve an expense you recorded.');
-    const r = await client.query("UPDATE expenses SET status='approved',approved_by=$1,approved_at=now(),rejection_reason=NULL WHERE id=$2 RETURNING *", [req.financeUser.id,id]);
+    if ((req.financeUser.id && expense.recorded_by === req.financeUser.id) ||
+        (req.financeUser.developerId && expense.recorded_by_developer_id === req.financeUser.developerId)) {
+      throw new AppError(403, 'SELF_APPROVAL', 'You cannot approve an expense you recorded.');
+    }
+    const r = await client.query("UPDATE expenses SET status='approved',approved_by=$1,approved_by_developer_id=$2,approved_at=now(),rejection_reason=NULL WHERE id=$3 RETURNING *", [req.financeUser.id, req.financeUser.developerId || null,id]);
     await audit(client, financeActor(req), 'expense_approved', 'expense', id, { expense_amount: expense.expense_amount });
     return r.rows[0];
   });

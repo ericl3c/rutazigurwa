@@ -27,11 +27,14 @@ function verifyToken(req, res, next) {
     const member = admin
       ? null
       : verifyAccessToken(parts[1], 'member');
+    const developer = admin || member ? null : verifyAccessToken(parts[1], 'developer');
 
     const verified = admin
       ? { ...admin, role: 'admin' }
-      : member
+        : member
         ? { ...member, role: 'member' }
+        : developer
+          ? { ...developer, role: 'developer' }
         : null;
 
     if (!verified || !verified.id) {
@@ -58,7 +61,8 @@ function requireAdmin(req, res, next) {
       return next(err);
     }
 
-    if (req.auth.role !== 'admin') {
+    if (req.auth.role !== 'admin' &&
+        !(req.auth.role === 'developer' && req.auth.selectedRole === 'admin')) {
       return next(
         new AppError(
           403,
@@ -68,7 +72,8 @@ function requireAdmin(req, res, next) {
       );
     }
 
-    req.adminId = req.auth.id;
+    req.adminId = req.auth.role === 'admin' ? req.auth.id : null;
+    if (req.auth.role === 'developer') req.developer = req.auth;
     return next();
   });
 }

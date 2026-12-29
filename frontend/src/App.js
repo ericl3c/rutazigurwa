@@ -19,6 +19,7 @@ import FinanceAccount from './pages/FinanceAccount';
 import FinancialAuditHistory from './pages/FinancialAuditHistory';
 import AdminExpenseApprovals from './pages/AdminExpenseApprovals';
 import AdminFinancialReports from './pages/AdminFinancialReports';
+import DeveloperLogin from './pages/DeveloperLogin';
 
 export default function App() {
   return (
@@ -40,6 +41,7 @@ export default function App() {
         <Route path="expense-approvals" element={<AdminExpenseApprovals />} />
       </Route>
       <Route path="/finance/login" element={<FinanceLogin />} />
+      <Route path="/developer/login" element={<DeveloperLogin />} />
       <Route path="/finance" element={<FinanceLayout />}>
         <Route index element={<FinanceWorkspace />} />
         <Route path="seasons" element={<FinanceWorkspace />} />

@@ -6,6 +6,8 @@ const helmet = require("helmet");
 const cors = require("cors");
 
 const { requireCustomHeader } = require("./middleware/auth");
+const pool = require('./db');
+const { verifyToken } = require('./services/authToken');
 
 const app = express();
 const prod = process.env.NODE_ENV === "production";
@@ -71,6 +73,28 @@ app.use(
 
 app.use(express.json({ limit: "10kb" }));
 
+// Record every authenticated Developer API request, including rejected requests.
+async function auditDeveloperRequest(req, res, next) {
+  const header = String(req.get('Authorization') || '').trim().split(/\s+/);
+  if (header.length !== 2 || header[0].toLowerCase() !== 'bearer') return next();
+  const developer = verifyToken(header[1], 'developer');
+  if (!developer) return next();
+  try {
+    const active = await pool.query(
+      'SELECT is_active,email FROM developers WHERE id=$1', [developer.id]
+    );
+    await pool.query(
+      `INSERT INTO developer_audit_logs(developer_id,developer_email,effective_role,action,request_method,request_path)
+       VALUES($1,$2,$3,'api_request',$4,$5)`,
+      [developer.id, developer.email, developer.selectedRole, req.method, req.path]
+    );
+    if (!active.rows[0] || !active.rows[0].is_active || active.rows[0].email !== developer.email) {
+      return res.status(401).json({ error: { code: 'UNAUTHORIZED', message: 'Developer account is inactive.' } });
+    }
+    next();
+  } catch (error) { next(error); }
+}
+
 // Health check.
 app.get("/health", (req, res) => {
   res.status(200).json({
@@ -83,6 +107,8 @@ app.get("/health", (req, res) => {
 app.use(
   "/api",
   requireCustomHeader,
+  auditDeveloperRequest,
+  require("./routes/developer"),
   require("./routes/member"),
   require("./routes/admin"),
   require("./routes/finance")

@@ -12,15 +12,18 @@ const AUTH_MESSAGES = {
   admin: "Administrator login required. Please log in again.",
   member: "Member login required. Please log in again.",
   finance: "Financial staff login required. Please log in again.",
+  developer: "Developer login required. Please log in again.",
 };
 
 const TOKEN_KEYS = {
   admin: "rutazigurwa.adminToken",
   member: "rutazigurwa.memberToken",
   finance: "rutazigurwa.financeToken",
+  developer: "rutazigurwa.developerToken",
 };
 
 function authScope(path) {
+  if (path.startsWith("/developer/")) return "developer";
   if (path.startsWith("/admin/")) return "admin";
   if (path.startsWith("/finance/")) return "finance";
   if (path.startsWith("/member/") || path === "/lottery/draw") return "member";
@@ -28,7 +31,7 @@ function authScope(path) {
 }
 
 function isPublicAuthPath(path) {
-  return ["/admin/login", "/member/login", "/member/register", "/finance/login"].includes(path);
+  return ["/admin/login", "/member/login", "/member/register", "/finance/login", "/developer/login"].includes(path);
 }
 
 export function clearAuthToken(scope) {
@@ -91,8 +94,8 @@ async function request(method, path, body) {
     );
   }
 
-  if (path === "/admin/login" || path === "/member/login") {
-    const loginScope = path === "/admin/login" ? "admin" : "member";
+  if (["/admin/login", "/member/login", "/developer/login"].includes(path)) {
+    const loginScope = path === "/admin/login" ? "admin" : path === "/member/login" ? "member" : "developer";
     if (typeof data.access_token !== "string" || !data.access_token) {
       throw new ApiError(500, "AUTH_TOKEN_MISSING", "The server did not return an authentication token.");
     }
@@ -106,6 +109,12 @@ async function request(method, path, body) {
       throw new ApiError(500, "AUTH_TOKEN_MISSING", "The server did not return an authentication token.");
     }
     window.sessionStorage.setItem(TOKEN_KEYS.finance, data.access_token);
+  } else if (path === "/developer/select-role") {
+    if (typeof data.access_token !== "string" || !data.access_token) {
+      throw new ApiError(500, "AUTH_TOKEN_MISSING", "The server did not return an authentication token.");
+    }
+    window.sessionStorage.removeItem(TOKEN_KEYS.developer);
+    window.sessionStorage.setItem(data.role === "admin" ? TOKEN_KEYS.admin : TOKEN_KEYS.finance, data.access_token);
   }
 
   return data;

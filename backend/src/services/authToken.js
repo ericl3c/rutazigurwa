@@ -2,6 +2,8 @@ const crypto = require('crypto');
 
 const ADMIN_TOKEN_TTL_SECONDS = 4 * 60 * 60;
 const MEMBER_TOKEN_TTL_SECONDS = 30 * 60;
+const DEVELOPER_TOKEN_TTL_SECONDS = 4 * 60 * 60;
+const DEVELOPER_ROLES = ['admin', 'financialist', 'auditor', 'expense_approver'];
 
 const secret = () =>
   process.env.AUTH_TOKEN_SECRET ||
@@ -10,7 +12,7 @@ const secret = () =>
 
 function issueToken(role, id) {
   const now = Math.floor(Date.now() / 1000);
-  const ttl = role === 'admin'
+  const ttl = role === 'admin' || role === 'developer'
     ? ADMIN_TOKEN_TTL_SECONDS
     : MEMBER_TOKEN_TTL_SECONDS;
   const payload = Buffer.from(JSON.stringify({
@@ -24,6 +26,19 @@ function issueToken(role, id) {
     .update(payload)
     .digest('base64url');
 
+  return `${payload}.${signature}`;
+}
+
+function issueDeveloperToken(id, email, selectedRole = null) {
+  if (selectedRole !== null && !DEVELOPER_ROLES.includes(selectedRole)) {
+    throw new TypeError('Invalid Developer role.');
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const payload = Buffer.from(JSON.stringify({
+    sub: String(id), role: 'developer', email, selectedRole,
+    iat: now, exp: now + DEVELOPER_TOKEN_TTL_SECONDS,
+  })).toString('base64url');
+  const signature = crypto.createHmac('sha256', secret()).update(payload).digest('base64url');
   return `${payload}.${signature}`;
 }
 
@@ -53,7 +68,7 @@ function verifyToken(token, role) {
 
   const now = Math.floor(Date.now() / 1000);
   const id = Number(claims.sub);
-  const maxTtl = role === 'admin'
+  const maxTtl = role === 'admin' || role === 'developer'
     ? ADMIN_TOKEN_TTL_SECONDS
     : MEMBER_TOKEN_TTL_SECONDS;
 
@@ -71,7 +86,12 @@ function verifyToken(token, role) {
     return null;
   }
 
+  if (role === 'developer') {
+    if (typeof claims.email !== 'string' ||
+        (claims.selectedRole !== null && !DEVELOPER_ROLES.includes(claims.selectedRole))) return null;
+    return { id, email: claims.email, selectedRole: claims.selectedRole };
+  }
   return { id };
 }
 
-module.exports = { issueToken, verifyToken };
+module.exports = { issueToken, issueDeveloperToken, verifyToken, DEVELOPER_ROLES };

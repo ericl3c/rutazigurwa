@@ -6,7 +6,7 @@ import { Alert } from '../components';
 
 const ROLES = [
   ['admin', 'Admin', '/admin'],
-  ['financialist', 'Financialist', '/finance'],
+  ['financialist', 'Accountant', '/finance'],
   ['auditor', 'Auditor', '/finance'],
   ['expense_approver', 'Expense Approver', '/finance'],
 ];

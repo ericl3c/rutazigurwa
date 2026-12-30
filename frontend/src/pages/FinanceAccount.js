@@ -4,7 +4,7 @@ import { api, clearAuthToken } from '../api';
 import { Alert } from '../components';
 
 const roleLabels = {
-  financialist: 'Financialist',
+  financialist: 'Accountant',
   expense_approver: 'Expense Approver',
   auditor: 'Auditor',
 };

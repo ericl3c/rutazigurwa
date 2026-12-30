@@ -59,11 +59,11 @@ export default function AdminFinancialReports() {
   if (loading && !report) return <Spinner />;
   const summary = report?.summary;
   return <>
-    <div className="row between"><div><h1>Financial Reports</h1><p className="muted">Read-only season financial reports.</p></div>
-      <div className="season-select"><label htmlFor="admin-report-season">Season</label><select id="admin-report-season" value={seasonId} onChange={(e) => setSeasonId(e.target.value)}><option value="">Select season</option>{seasons.map((season) => <option key={season.id} value={season.id}>{season.name} · {season.status}</option>)}</select></div>
+    <div className="row between"><div><h1>Financial Reports</h1><p className="muted">Read-only semester financial reports.</p></div>
+      <div className="season-select"><label htmlFor="admin-report-season">Semester</label><select id="admin-report-season" value={seasonId} onChange={(e) => setSeasonId(e.target.value)}><option value="">Select semester</option>{seasons.map((season) => <option key={season.id} value={season.id}>{season.name} · {season.status}</option>)}</select></div>
     </div>
     <Alert>{error}</Alert>
-    {!seasons.length && !error && <div className="card"><p>No seasons are available yet.</p></div>}
+    {!seasons.length && !error && <div className="card"><p>No semesters are available yet.</p></div>}
     {summary && <>
       <div className="grid finance-stats">
         <div className="stat"><span>Available balance</span><strong>{money(summary.available_balance)} RWF</strong></div>

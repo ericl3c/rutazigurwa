@@ -30,7 +30,7 @@ export default function FinanceLogin() {
       <form className="card narrow" onSubmit={submit}>
         <div className="logo"><Wallet size={36} /></div>
         <h1>Financial Staff Login</h1>
-        <p className="muted">Rutazigurwa Financial Management</p>
+        <p className="muted">RUT. ALUMNI MIS Financial Management</p>
         <label htmlFor="finance-username">Username</label>
         <input id="finance-username" value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" required />
         <label htmlFor="finance-password">Password</label>

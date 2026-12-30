@@ -23,6 +23,8 @@ export default function FinanceWorkspace() {
   const [payment, setPayment] = useState({ amount: '', payment_method: 'momo', transaction_reference: '', comment: '' });
   const [donation, setDonation] = useState({ donor_type: 'external', member_id: '', full_name: '', phone_number: '', amount: '', payment_method: 'momo', transaction_reference: '', comment: '' });
   const [seasonForm, setSeasonForm] = useState({ name: '', start_date: '', end_date: '', contribution_amount: '' });
+  const [memberForm, setMemberForm] = useState({ full_name: '', gender: 'male', phone_number: '' });
+  const [createdMember, setCreatedMember] = useState(null);
   const [expenseForm, setExpenseForm] = useState(blank);
   const [editingExpense, setEditingExpense] = useState(null);
   const [payingExpense, setPayingExpense] = useState(null);
@@ -102,7 +104,7 @@ export default function FinanceWorkspace() {
       setSeasonForm({ name: '', start_date: '', end_date: '', contribution_amount: '' });
       setSeasonId(String(created.id));
       await loadSeasons();
-    }, 'Season created and activated. Member contribution records were generated.');
+      }, 'Semester created and activated. Member contribution records were generated.');
   }
   async function recordPayment(e) {
     e.preventDefault();
@@ -114,6 +116,17 @@ export default function FinanceWorkspace() {
       setSelectedContribution(null);
       return `Contribution recorded. System reference: ${saved.transaction_reference}`;
     });
+  }
+  async function createMember(e) {
+    e.preventDefault();
+    setBusy(true); setError(''); setMessage('');
+    try {
+      const member = await api.post('/finance/members', memberForm);
+      setCreatedMember(member);
+      setMemberForm({ full_name: '', gender: 'male', phone_number: '' });
+      setMessage('Member added successfully.');
+    } catch (e2) { setError(e2.message); }
+    finally { setBusy(false); }
   }
   async function recordDonation(e) {
     e.preventDefault();
@@ -158,7 +171,7 @@ export default function FinanceWorkspace() {
   }
 
   async function deleteSeason(season) {
-    if (season.status !== 'draft' || !window.confirm(`Delete the draft season “${season.name}”? This cannot be undone.`)) return;
+    if (season.status !== 'draft' || !window.confirm(`Delete the draft semester “${season.name}”? This cannot be undone.`)) return;
     setBusy(true); setError(''); setMessage('');
     try {
       await api.delete('/finance/seasons/' + season.id);
@@ -172,7 +185,7 @@ export default function FinanceWorkspace() {
           setDashboard(null); setContributions([]); setDonations([]); setExpenses([]); setLedger([]);
         }
       }
-      setMessage(`Draft season “${season.name}” deleted.`);
+      setMessage(`Draft semester “${season.name}” deleted.`);
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
@@ -203,10 +216,10 @@ export default function FinanceWorkspace() {
         ...((ledgerResult.data || []).map((item) => ['Ledger · ' + item.transaction_type, fmtDate(item.created_at) + ' · ' + (item.description || item.source_type + ' #' + item.source_id), item.direction, money(item.amount) + ' RWF'])),
       ];
       downloadReportPdf({
-        title: 'Financialist season report',
+        title: 'Accountant semester report',
         subtitle: season.name + ' · ' + season.status,
-        footerLabel: 'Confidential · Financialist report',
-        filename: 'financialist-report-' + season.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.pdf',
+        footerLabel: 'Confidential · Accountant report',
+        filename: 'accountant-report-' + season.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.pdf',
         columns: [
           { header: 'Record', dataKey: 'type' },
           { header: 'Details', dataKey: 'details' },
@@ -222,14 +235,14 @@ export default function FinanceWorkspace() {
   if (!user && !error) return <Spinner />;
   const activeSeason = seasons.find((s) => String(s.id) === seasonId);
   const title = {
-    dashboard: 'Financial Dashboard', seasons: 'Seasons & Contributions',
+    dashboard: 'Financial Dashboard', seasons: 'Semester', members: 'Add family member',
     donations: 'Donations', expenses: 'Expense Management',
-    approvals: 'Expense Approvals', ledger: 'Ledger & Transactions', reports: 'Season Reports'
+    approvals: 'Expense Approvals', ledger: 'Ledger & Transactions', reports: 'Semester Reports'
   }[section] || 'Financial Dashboard';
 
   const allowedSections = role === 'expense_approver'
     ? ['dashboard', 'expenses', 'approvals', 'ledger']
-    : ['dashboard', 'seasons', 'donations', 'expenses', 'ledger', ...(role === 'financialist' ? ['reports'] : [])];
+    : ['dashboard', 'seasons', 'donations', 'expenses', 'ledger', ...(role === 'financialist' ? ['members', 'reports'] : [])];
 
   if (role && !allowedSections.includes(section)) {
     return <div className="card"><h2>Access restricted</h2><p>Your {role.replace('_', ' ')} role does not have access to this section.</p></div>;
@@ -238,12 +251,12 @@ export default function FinanceWorkspace() {
   return (
     <>
       <div className="row between">
-        <div><h1>{title}</h1><p className="muted">Signed in as {user?.username} · {role?.replace('_', ' ')}</p></div>
-        <div className="season-select"><label htmlFor="finance-season">Season</label><select id="finance-season" value={seasonId} onChange={(e) => setSeasonId(e.target.value)}><option value="">Select season</option>{seasons.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.status}</option>)}</select></div>
+        <div><h1>{title}</h1><p className="muted">Signed in as {user?.username} · {role === 'financialist' ? 'Accountant' : role?.replaceAll('_', ' ')}</p></div>
+        <div className="season-select"><label htmlFor="finance-season">Semester</label><select id="finance-season" value={seasonId} onChange={(e) => setSeasonId(e.target.value)}><option value="">Select semester</option>{seasons.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.status}</option>)}</select></div>
       </div>
       <Alert>{error}</Alert>
       {message && <Alert kind="success">{message}</Alert>}
-      {!seasons.length && <div className="card"><h2>No seasons yet</h2><p>Create the first season to start recording member contributions, donations and expenses.</p></div>}
+      {!seasons.length && <div className="card"><h2>No semesters yet</h2><p>Create the first semester to start recording member contributions, donations and expenses.</p></div>}
 
       {section === 'dashboard' && dashboard && <>
         <div className="grid finance-stats">
@@ -256,30 +269,42 @@ export default function FinanceWorkspace() {
           <div className="stat"><span>Pending approvals</span><strong>{dashboard.pending_expenses}</strong></div>
           <div className="stat"><span>Members with balance</span><strong>{dashboard.members_with_balance}</strong></div>
         </div>
-        <div className="card"><h2>Season summary</h2><p>{activeSeason?.name || dashboard.season_name} · {dashboard.status}</p><p className="muted">Contribution payments and donations are credited at the full amount. Charges are recorded only when paying an expense.</p></div>
+        <div className="card"><h2>Semester summary</h2><p>{activeSeason?.name || dashboard.season_name} · {dashboard.status}</p><p className="muted">Contribution payments and donations are credited at the full amount. Charges are recorded only when paying an expense.</p></div>
       </>}
 
+      {section === 'members' && canRecord && <form className="card narrow" onSubmit={createMember}>
+        <h2>Register a family member</h2>
+        <label htmlFor="new-member-name">Full name</label>
+        <input id="new-member-name" value={memberForm.full_name} onChange={(e) => setMemberForm({ ...memberForm, full_name: e.target.value })} maxLength="100" required />
+        <label htmlFor="new-member-gender">Gender</label>
+        <select id="new-member-gender" value={memberForm.gender} onChange={(e) => setMemberForm({ ...memberForm, gender: e.target.value })}><option value="male">Male</option><option value="female">Female</option></select>
+        <label htmlFor="new-member-phone">Phone number (optional)</label>
+        <input id="new-member-phone" type="tel" value={memberForm.phone_number} onChange={(e) => setMemberForm({ ...memberForm, phone_number: e.target.value })} />
+        <button className="btn primary" disabled={busy}>{busy ? 'Saving...' : 'Add member'}</button>
+        {createdMember && <p className="muted">Member ID: <strong>{createdMember.member_code}</strong></p>}
+      </form>}
+
       {section === 'reports' && <div className="card">
-        <h2>Financialist reports by season</h2>
-        <p className="muted">Download a PDF containing that season’s financial summary, contribution status, donations, expenses and ledger transactions.</p>
-        <div className="table-wrap"><table><thead><tr><th>Season</th><th>Dates</th><th>Status</th><th>Report</th></tr></thead><tbody>
+        <h2>Accountant reports by semester</h2>
+        <p className="muted">Download a PDF containing that semester’s financial summary, contribution status, donations, expenses and ledger transactions.</p>
+        <div className="table-wrap"><table><thead><tr><th>Semester</th><th>Dates</th><th>Status</th><th>Report</th></tr></thead><tbody>
           {seasons.map((season) => <tr key={season.id}><td>{season.name}</td><td>{season.start_date} – {season.end_date}</td><td>{season.status}</td><td><button className="btn primary" onClick={() => downloadSeasonReport(season)} disabled={Boolean(reportingSeason)}>{reportingSeason === String(season.id) ? 'Preparing…' : 'Download PDF'}</button></td></tr>)}
         </tbody></table></div>
       </div>}
 
       {section === 'seasons' && <>
-        {canRecord && <div className="card"><h2>Manage seasons</h2><div className="table-wrap"><table><thead><tr><th>Season</th><th>Dates</th><th>Status</th><th>Action</th></tr></thead><tbody>
-          {seasons.map((season) => <tr key={season.id}><td>{season.name}</td><td>{season.start_date} – {season.end_date}</td><td>{season.status}</td><td><button className="btn danger" disabled={busy || season.status !== 'draft'} title={season.status !== 'draft' ? 'Only draft seasons without financial activity can be deleted.' : 'Delete draft season'} onClick={() => deleteSeason(season)}>{season.status === 'draft' ? 'Delete' : 'Protected'}</button></td></tr>)}
-        </tbody></table></div><p className="muted">Only draft seasons with no financial records can be deleted. Active and closed seasons are protected.</p></div>}
+        {canRecord && <div className="card"><h2>Manage semesters</h2><div className="table-wrap"><table><thead><tr><th>Semester</th><th>Dates</th><th>Status</th><th>Action</th></tr></thead><tbody>
+          {seasons.map((season) => <tr key={season.id}><td>{season.name}</td><td>{season.start_date} – {season.end_date}</td><td>{season.status}</td><td><button className="btn danger" disabled={busy || season.status !== 'draft'} title={season.status !== 'draft' ? 'Only draft semesters without financial activity can be deleted.' : 'Delete draft semester'} onClick={() => deleteSeason(season)}>{season.status === 'draft' ? 'Delete' : 'Protected'}</button></td></tr>)}
+        </tbody></table></div><p className="muted">Only draft semesters with no financial records can be deleted. Active and closed semesters are protected.</p></div>}
         {canRecord && <form className="card" onSubmit={createSeason}>
-          <h2>Create a season</h2><div className="filters">
-            <input placeholder="Season name" value={seasonForm.name} onChange={(e) => setSeasonForm({ ...seasonForm, name: e.target.value })} required />
+          <h2>Create a semester</h2><div className="filters">
+            <input placeholder="Semester name" value={seasonForm.name} onChange={(e) => setSeasonForm({ ...seasonForm, name: e.target.value })} required />
             <input type="date" aria-label="Start date" value={seasonForm.start_date} onChange={(e) => setSeasonForm({ ...seasonForm, start_date: e.target.value })} required />
             <input type="date" aria-label="End date" value={seasonForm.end_date} onChange={(e) => setSeasonForm({ ...seasonForm, end_date: e.target.value })} required />
             <input type="number" min="0" step="0.01" placeholder="Contribution per member" value={seasonForm.contribution_amount} onChange={(e) => setSeasonForm({ ...seasonForm, contribution_amount: e.target.value })} required />
-          </div><button className="btn primary" disabled={busy}>Create and activate season</button>
+          </div><button className="btn primary" disabled={busy}>Create and activate semester</button>
         </form>}
-        <div className="card"><h2>Member contributions</h2><div className="filters"><input placeholder="Search name, phone or member ID" value={query} onChange={(e) => setQuery(e.target.value)} /><button className="btn" onClick={() => api.get('/finance/contributions?season_id=' + seasonId + '&q=' + encodeURIComponent(query)).then((r) => setContributions(r.data)).catch((e) => setError(e.message))}>Search</button>{canRecord && <button className="btn" onClick={() => submit(() => api.post('/finance/seasons/' + seasonId + '/sync-members', {}), 'New active members added to this season.')}>Sync new members</button>}</div>
+        <div className="card"><h2>Member contributions</h2><div className="filters"><input placeholder="Search name, phone or member ID" value={query} onChange={(e) => setQuery(e.target.value)} /><button className="btn" onClick={() => api.get('/finance/contributions?season_id=' + seasonId + '&q=' + encodeURIComponent(query)).then((r) => setContributions(r.data)).catch((e) => setError(e.message))}>Search</button>{canRecord && <button className="btn" onClick={() => submit(() => api.post('/finance/seasons/' + seasonId + '/sync-members', {}), 'New active members added to this semester.')}>Sync new members</button>}</div>
           <div className="table-wrap"><table><thead><tr><th>Member</th><th>Phone</th><th>Required</th><th>Paid</th><th>Credit used</th><th>Credit available</th><th>Remaining</th><th>Status</th>{canRecord && <th>Action</th>}</tr></thead><tbody>
             {contributions.map((c) => <tr key={c.contribution_id}><td>{c.full_name}<small>{c.member_code}</small></td><td>{c.phone_number || '-'}</td><td>{money(c.required_amount)}</td><td>{money(c.amount_paid)}</td><td>{money(c.credit_applied)}</td><td>{money(c.credit_available)}</td><td>{money(c.remaining)}</td><td><span className={`pill ${c.payment_status === 'paid' ? 'ok' : 'off'}`}>{c.payment_status}</span></td>{canRecord && <td><button className="btn" disabled={Number(c.remaining) <= 0 || activeSeason?.status !== 'active'} onClick={() => { setSelectedContribution(c); setPayment({ ...payment, amount: String(c.remaining) }); }}>Record payment</button></td>}</tr>)}
           </tbody></table></div>
@@ -290,7 +315,7 @@ export default function FinanceWorkspace() {
             <select value={payment.payment_method} onChange={(e) => setPayment({ ...payment, payment_method: e.target.value })}><option value="momo">MoMo</option><option value="bank">Bank</option><option value="cash">Cash</option><option value="other">Other</option></select>
             <input placeholder="External transaction reference (optional)" value={payment.transaction_reference} onChange={(e) => setPayment({ ...payment, transaction_reference: e.target.value })} />
             <input placeholder="Comment" value={payment.comment} onChange={(e) => setPayment({ ...payment, comment: e.target.value })} />
-          </div><p className="muted">Leave the external reference blank and the system will generate one automatically. The full amount received is added to the general balance. Any amount above the remaining contribution is saved as this member's credit for the next season. It will not be added to the general balance a second time. Incoming MoMo charges are not deducted.</p>
+          </div><p className="muted">Leave the external reference blank and the system will generate one automatically. The full amount received is added to the general balance. Any amount above the remaining contribution is saved as this member's credit for the next semester. It will not be added to the general balance a second time. Incoming MoMo charges are not deducted.</p>
           <button className="btn primary" disabled={busy}>Save payment</button> <button type="button" className="btn" onClick={() => setSelectedContribution(null)}>Cancel</button>
         </form>}
       </>}

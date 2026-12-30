@@ -16,13 +16,13 @@ export default function MemberLogin() {
     <main className="center-page">
       <form className="card narrow" onSubmit={submit}>
         <div className="logo"><Gift size={36} /></div>
-        <h1>RUTAZIGURWA MIS</h1>
+        <h1>RUT. ALUMNI MIS</h1>
         <p className="muted">Welcome! Type the Member ID you were given to continue.</p>
         <label htmlFor="mid">Member ID</label>
         <input id="mid" value={code} onChange={(e) => setCode(e.target.value)} placeholder="RUT-001" autoComplete="off" autoCapitalize="characters" maxLength={20} required />
         <Alert>{err}</Alert>
         <button className="btn primary block" disabled={busy || !code.trim()}>{busy ? 'Checking...' : 'Continue'}</button>
-        <p className="muted">New member? <Link to="/register">Join RUTAZIGURWA MIS</Link></p>
+        
         <p className="muted">Administrator? <Link to="/admin/login">Admin login</Link></p>
       </form>
     </main>

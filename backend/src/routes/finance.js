@@ -390,6 +390,36 @@ router.post('/admin/finance/seasons/:id/close', requireAdmin, wrap(async (req, r
 router.use('/finance', authenticateFinance);
 router.get('/finance/me', (req, res) => res.json(req.financeUser));
 
+// Accountants can register family members from the finance workspace.
+router.post('/finance/members', allow('financialist'), wrap(async (req, res) => {
+  const body = req.body || {};
+  const fullName = String(body.full_name || '').trim();
+  const gender = body.gender;
+  const phone = body.phone_number == null ? '' : String(body.phone_number).trim();
+  if (!fullName || fullName.length > 100) throw new AppError(400, 'VALIDATION', 'Full name is required (max 100 characters).');
+  if (!['male', 'female'].includes(gender)) throw new AppError(400, 'VALIDATION', 'Gender must be male or female.');
+  if (phone && !/^\+?[0-9 ()-]{6,30}$/.test(phone)) throw new AppError(400, 'VALIDATION', 'Phone number looks invalid.');
+  let result;
+  try {
+    result = await pool.query(
+      'INSERT INTO family_members (full_name, gender, phone_number) VALUES ($1,$2,$3) RETURNING id,member_code,full_name,gender,phone_number,is_active,created_at',
+      [fullName, gender, phone || null]
+    );
+  } catch (error) {
+    if (error.code === '23505' && error.constraint === 'idx_family_members_phone_digits_unique') {
+      throw new AppError(409, 'PHONE_IN_USE', 'This phone number is already registered.');
+    }
+    throw error;
+  }
+  await pool.query(
+    `INSERT INTO financial_audit_logs(actor_user_id,actor_role,action,entity_type,entity_id,details)
+     VALUES($1,$2,'member_created','family_member',$3,$4::jsonb)`,
+    [req.financeUser.id || null, req.financeUser.developerId ? `developer_${req.financeUser.role}` : req.financeUser.role,
+      String(result.rows[0].id), JSON.stringify({ member_code: result.rows[0].member_code, full_name: fullName })]
+  );
+  res.status(201).json(result.rows[0]);
+}));
+
 // Financial staff can update their own password; roles and account status remain Admin-controlled.
 router.patch('/finance/account/password', wrap(async (req, res) => {
   const currentPassword = req.body?.current_password;

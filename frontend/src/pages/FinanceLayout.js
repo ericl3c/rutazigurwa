@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, LogOut, Menu, Wallet, CalendarDays, HandCoins, ReceiptText, ClipboardCheck, UserCircle, FileDown } from 'lucide-react';
+import { LayoutDashboard, LogOut, Menu, Wallet, CalendarDays, HandCoins, ReceiptText, ClipboardCheck, UserCircle, FileDown, UserPlus } from 'lucide-react';
 import { api, clearAuthToken } from '../api';
 import { Spinner } from '../components';
 
 const roleLabels = {
-  financialist: 'Financialist',
+  financialist: 'Accountant',
   expense_approver: 'Expense Approver',
   auditor: 'Auditor',
 };
@@ -46,10 +46,10 @@ export default function FinanceLayout() {
     <div className="admin">
       <header className="topbar">
         <button className="icon-btn" onClick={() => setOpen(!open)} aria-label="Menu"><Menu /></button>
-        <strong>RUTAZIGURWA Finance</strong>
+        <strong>RUT. ALUMNI MIS Finance</strong>
       </header>
       <aside className={`sidebar finance-sidebar ${open ? 'open' : ''}`}>
-        <h2>RUTAZIGURWA Finance</h2>
+        <h2>RUT. ALUMNI MIS Finance</h2>
         <div className="finance-profile">
           <div className="finance-avatar">{initials(name)}</div>
           <div className="finance-profile-copy">
@@ -60,9 +60,10 @@ export default function FinanceLayout() {
         </div>
         <nav>
           <Link to="/finance" icon={LayoutDashboard}>Overview</Link>
-          {user.role !== 'expense_approver' && <Link to="/finance/seasons" icon={CalendarDays}>Seasons & Contributions</Link>}
+          {user.role !== 'expense_approver' && <Link to="/finance/seasons" icon={CalendarDays}>Semester</Link>}
           {user.role !== 'expense_approver' && <Link to="/finance/donations" icon={HandCoins}>Donations</Link>}
-          {user.role === 'financialist' && <Link to="/finance/reports" icon={FileDown}>Season Reports</Link>}
+          {user.role === 'financialist' && <Link to="/finance/members" icon={UserPlus}>Add member</Link>}
+          {user.role === 'financialist' && <Link to="/finance/reports" icon={FileDown}>Semester Reports</Link>}
           <Link to="/finance/expenses" icon={ReceiptText}>Expenses</Link>
           {user.role === 'expense_approver' && <Link to="/finance/approvals" icon={ClipboardCheck}>Expense Approvals</Link>}
           <Link to="/finance/ledger" icon={Wallet}>Ledger & Transactions</Link>

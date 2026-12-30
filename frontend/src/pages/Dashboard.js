@@ -89,7 +89,7 @@ export default function Dashboard() {
         <div>
           <h2>Financial Overview</h2>
           <p className="muted">
-            {financeSeason ? financeSeason.name + ' · ' + financeSeason.status : 'Current season financial summary'}
+            {financeSeason ? financeSeason.name + ' · ' + financeSeason.status : 'Current semester financial summary'}
           </p>
         </div>
         <Link className="btn primary" to="/admin/financial-reports">View full financial reports</Link>
@@ -125,14 +125,14 @@ export default function Dashboard() {
                       <td>{money(item.amount)} RWF</td>
                     </tr>
                   ))}
-                  {!recentTransactions.length && <tr><td colSpan="5">No financial transactions recorded for this season.</td></tr>}
+                  {!recentTransactions.length && <tr><td colSpan="5">No financial transactions recorded for this semester.</td></tr>}
                 </tbody>
               </table>
             </div>
           </div>
         </>
       ) : !financeErr ? (
-        <div className="card"><p>No financial season has been created yet.</p></div>
+        <div className="card"><p>No financial semester has been created yet.</p></div>
       ) : null}
     </>
   );

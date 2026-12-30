@@ -52,17 +52,24 @@ export default function MemberLottery() {
   return (
     <main className="center-page">
       <div className="card narrow">
-        <h1>Welcome, {me.name}!</h1>
-        <p className="muted">Member ID: <strong>{me.member_code}</strong> &nbsp; Round: <strong>{me.lottery_round || 1}</strong></p>
+        <h1>Your member account</h1>
+        <p>Welcome, {me.name}!</p>
+        <div className="card" aria-label="Your account details">
+          <p><strong>Member ID:</strong> {me.member_code}</p>
+          <p><strong>Full name:</strong> {me.name}</p>
+          <p><strong>Gender:</strong> {me.gender ? me.gender[0].toUpperCase() + me.gender.slice(1) : '-'}</p>
+          <p><strong>Phone:</strong> {me.phone_number || 'Not provided'}</p>
+          <p><strong>Lottery round:</strong> {me.lottery_round || 1}</p>
+        </div>
 
-        <p>Welcome to RUTAZIGURWA MIS. Are you ready to discover your assigned family member?</p>
+        <p>Welcome to RUT. ALUMNI MIS. Are you ready to discover your assigned family member?</p>
         <section className="tombora-section" aria-busy={drawing}>
           <div className="wheel-stage" aria-label="TOMBORA roulette wheel">
             <div className="wheel-pointer" aria-hidden="true" />
             <div className="wheel-rim">
               <div className="wheel-disc" style={{ transform: `rotate(${wheelRotation}deg)` }}>
               </div>
-              <div className="wheel-center"><span>RUTAZIGURWA</span><strong>TOMBORA</strong></div>
+              <div className="wheel-center"><span>RUT. ALUMNI MIS</span><strong>TOMBORA</strong></div>
             </div>
           </div>
 

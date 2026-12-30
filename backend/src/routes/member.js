@@ -51,6 +51,7 @@ router.get('/member/me', requireMember, wrap(async (req, res) => {
   const state = await getLotteryState();
   const results = await existingResults(pool, req.member.id, state.round_number);
   res.json({ name: req.member.full_name, member_code: req.member.member_code,
+    gender: req.member.gender, phone_number: req.member.phone_number,
     lottery_status: state.status, lottery_round: state.round_number,
     has_drawn: results.length > 0, vote_count: results.length,
     can_draw: results.length === 0,

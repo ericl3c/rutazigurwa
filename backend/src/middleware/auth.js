@@ -97,7 +97,7 @@ function requireMember(req, res, next) {
 
     try {
       const result = await pool.query(
-        `SELECT id, member_code, full_name, gender, is_active
+        `SELECT id, member_code, full_name, gender, phone_number, is_active
          FROM family_members
          WHERE id = $1 AND is_active = true`,
         [req.auth.id]

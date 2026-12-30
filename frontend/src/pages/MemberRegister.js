@@ -67,7 +67,7 @@ export default function MemberRegister() {
           </>
         ) : (
           <form onSubmit={submit}>
-            <h1>Join RUTAZIGURWA MIS</h1>
+            <h1>Join RUT. ALUMNI MIS</h1>
 
             <p className="muted">
               Enter your details to create a member account.

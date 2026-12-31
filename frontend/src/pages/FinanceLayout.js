@@ -46,10 +46,10 @@ export default function FinanceLayout() {
     <div className="admin">
       <header className="topbar">
         <button className="icon-btn" onClick={() => setOpen(!open)} aria-label="Menu"><Menu /></button>
-        <strong>RUT. ALUMNI MIS Finance</strong>
+        <strong>RUT.ALUMNI IMS Finance</strong>
       </header>
       <aside className={`sidebar finance-sidebar ${open ? 'open' : ''}`}>
-        <h2>RUT. ALUMNI MIS Finance</h2>
+        <h2>RUT.ALUMNI IMS Finance</h2>
         <div className="finance-profile">
           <div className="finance-avatar">{initials(name)}</div>
           <div className="finance-profile-copy">

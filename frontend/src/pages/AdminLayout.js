@@ -12,9 +12,9 @@ export default function AdminLayout() {
   const L = ({ to, icon: I, children, end }) => <NavLink to={to} end={end} onClick={() => setOpen(false)}><I size={18} />{children}</NavLink>;
   return (
     <div className="admin">
-      <header className="topbar"><button className="icon-btn" onClick={() => setOpen(!open)} aria-label="Menu"><Menu /></button><strong>RUT. ALUMNI MIS Admin</strong></header>
+      <header className="topbar"><button className="icon-btn" onClick={() => setOpen(!open)} aria-label="Menu"><Menu /></button><strong>RUT.ALUMNI IMS Admin</strong></header>
       <aside className={`sidebar ${open ? 'open' : ''}`}>
-        <h2>RUT. ALUMNI  MIS</h2>
+        <h2>RUT.ALUMNI IMS</h2>
         <nav>
           <L to="/admin" icon={LayoutDashboard} end>Dashboard</L>
           <L to="/admin/members" icon={Users}>Members</L>

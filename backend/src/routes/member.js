@@ -50,9 +50,24 @@ router.post('/member/logout', requireMember, (req, res) => res.json({ ok: true }
 router.get('/member/me', requireMember, wrap(async (req, res) => {
   const state = await getLotteryState();
   const results = await existingResults(pool, req.member.id, state.round_number);
+  const contribution = (await pool.query(`
+    SELECT s.name AS season_name, sc.required_amount, sc.credit_applied,
+      COALESCE(SUM(p.amount) FILTER (WHERE p.status='confirmed'),0)::numeric(14,2) AS amount_paid,
+      CASE WHEN sc.credit_applied+COALESCE(SUM(p.amount) FILTER (WHERE p.status='confirmed'),0) >= sc.required_amount THEN 'paid'
+           WHEN sc.credit_applied+COALESCE(SUM(p.amount) FILTER (WHERE p.status='confirmed'),0) > 0 THEN 'partially_paid'
+           ELSE 'unpaid' END AS payment_status
+    FROM seasons s
+    JOIN season_contributions sc ON sc.season_id=s.id AND sc.member_id=$1
+    LEFT JOIN payments p ON p.contribution_id=sc.id
+    WHERE s.status='active'
+    GROUP BY s.id, sc.id
+    ORDER BY s.id DESC
+    LIMIT 1
+  `, [req.member.id])).rows[0] || null;
   res.json({ name: req.member.full_name, member_code: req.member.member_code,
     gender: req.member.gender, phone_number: req.member.phone_number,
     lottery_status: state.status, lottery_round: state.round_number,
+    contribution,
     has_drawn: results.length > 0, vote_count: results.length,
     can_draw: results.length === 0,
     has_extra_vote: false, extra_vote_available: false, extra_vote_used: false });

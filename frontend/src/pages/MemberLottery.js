@@ -10,10 +10,13 @@ const STATUS_TEXT = {
   paused: 'The lottery is paused for now. Please try again later.',
   closed: 'The lottery is closed. Participation has ended.',
 };
+const PAYMENT_STATUS_TEXT = { paid: 'Paid', partially_paid: 'Partially paid', unpaid: 'Unpaid' };
+const money = (value) => Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export default function MemberLottery() {
   const nav = useNavigate();
   const [me, setMe] = useState(null); const [results, setResults] = useState([]);
+  const [openDetails, setOpenDetails] = useState('');
   const [confirm, setConfirm] = useState(false); const [drawing, setDrawing] = useState(false); const [wheelSpinning, setWheelSpinning] = useState(false); const [err, setErr] = useState('');
   const [wheelRotation, setWheelRotation] = useState(0); const rotationRef = useRef(0);
 
@@ -59,17 +62,37 @@ export default function MemberLottery() {
           <p><strong>Full name:</strong> {me.name}</p>
           <p><strong>Gender:</strong> {me.gender ? me.gender[0].toUpperCase() + me.gender.slice(1) : '-'}</p>
           <p><strong>Phone:</strong> {me.phone_number || 'Not provided'}</p>
-          <p><strong>Lottery round:</strong> {me.lottery_round || 1}</p>
         </div>
 
-        <p>Welcome to RUT. ALUMNI MIS. Are you ready to discover your assigned family member?</p>
+        <div className="account-detail-actions" aria-label="Account detail sections">
+          <button className={`btn ${openDetails === 'lottery' ? 'primary' : ''}`} aria-expanded={openDetails === 'lottery'} onClick={() => setOpenDetails(openDetails === 'lottery' ? '' : 'lottery')}>Lottery</button>
+          <button className={`btn ${openDetails === 'payment' ? 'primary' : ''}`} aria-expanded={openDetails === 'payment'} onClick={() => setOpenDetails(openDetails === 'payment' ? '' : 'payment')}>Contribution payment</button>
+        </div>
+        {openDetails === 'lottery' && <div className="card" aria-label="Lottery details">
+          <h2>Lottery details</h2>
+          <p><strong>Lottery round:</strong> {me.lottery_round || 1}</p>
+          <p><strong>Status:</strong> {STATUS_TEXT[me.lottery_status] || me.lottery_status}</p>
+          <p><strong>Drawn:</strong> {me.has_drawn ? 'Yes' : 'No'}</p>
+        </div>}
+        {openDetails === 'payment' && <div className="card" aria-label="Contribution payment details">
+          <h2>Contribution payment details</h2>
+          {me.contribution ? <>
+            <p><strong>Season:</strong> {me.contribution.season_name}</p>
+            <p><strong>Required amount:</strong> {money(me.contribution.required_amount)} RWF</p>
+            <p><strong>Amount paid:</strong> {money(me.contribution.amount_paid)} RWF</p>
+            {me.contribution.payment_status !== 'paid' && <p><strong>Amount remaining to pay:</strong> {money(Math.max(0, Number(me.contribution.required_amount || 0) - Number(me.contribution.credit_applied || 0) - Number(me.contribution.amount_paid || 0)))} RWF</p>}
+            <p><strong>Payment status:</strong> <span className={`pill ${me.contribution.payment_status === 'paid' ? 'ok' : 'off'}`}>{PAYMENT_STATUS_TEXT[me.contribution.payment_status] || me.contribution.payment_status}</span></p>
+          </> : <p className="muted">No active season contribution is available.</p>}
+        </div>}
+
+        <p>Welcome to RUT.ALUMNI IMS. Are you ready to discover your assigned family member?</p>
         <section className="tombora-section" aria-busy={drawing}>
           <div className="wheel-stage" aria-label="TOMBORA roulette wheel">
             <div className="wheel-pointer" aria-hidden="true" />
             <div className="wheel-rim">
               <div className="wheel-disc" style={{ transform: `rotate(${wheelRotation}deg)` }}>
               </div>
-              <div className="wheel-center"><span>RUT. ALUMNI MIS</span><strong>TOMBORA</strong></div>
+              <div className="wheel-center"><span>RUT.ALUMNI IMS</span><strong>TOMBORA</strong></div>
             </div>
           </div>
 
